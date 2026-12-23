@@ -65,7 +65,7 @@ It is **not** a SaaS. There is one admin. Selected projects, and selected fields
 - Admin dashboard, project details, editor with live public-card preview, incidents view, login.
 - Single admin account: CLI-created, Argon2id, server-side SQLite sessions, CSRF protection, rate-limited login.
 - SSRF-hardened outbound HTTP.
-- Docker Compose deployment behind host Nginx with Let's Encrypt, backups, restore procedure, health check.
+- Docker Compose deployment behind the host Caddy reverse proxy with automatic HTTPS (Let's Encrypt), backups, restore procedure, health check.
 - Optional external heartbeat ping (dead-man's switch), off by default.
 
 ### 1.3 Out of scope (MVP)
@@ -95,43 +95,43 @@ Versions are the expected major lines as of December 2026. In stage M0, run `npm
 
 | Area | Choice | Notes |
 |---|---|---|
-| Runtime | **Node.js 24 LTS** | `"engines": { "node": ">=24 <25" }`. |
-| Language | **TypeScript 5.x**, `strict: true` | ESM everywhere (`"type": "module"`). |
+| Runtime | **Node.js 24 LTS** (deployment target) | `"engines": { "node": ">=22.12" }`, so development also works on Node 22 LTS. The Docker image uses Node 24. |
+| Language | **TypeScript 7** (native compiler), `strict: true` | ESM everywhere (`"type": "module"`). |
 | Package manager | **npm** | Single package, no workspaces (user decision). |
 | Backend | **Fastify 5** | With `@fastify/cookie`, `@fastify/static`, `@fastify/helmet`, `@fastify/rate-limit`, `@fastify/multipart`. |
 | Validation | **Zod 4** | Shared schemas in `src/shared`. JSON Schema for Fastify response serialization is derived with `z.toJSONSchema()`. |
 | Database | **SQLite (WAL)** via **better-sqlite3** | Synchronous, fast, and supports the online backup API. |
 | ORM | **Drizzle ORM** + **drizzle-kit** | SQL migrations are generated into `drizzle/` and committed. |
 | Scheduler | **node-cron 4** | In-process. See §2.3. |
-| HTTP monitoring | Native **fetch** + **undici** `Agent` | `undici` supplies a dispatcher with a pinned DNS lookup (SSRF, §8.2). |
+| HTTP monitoring | **undici** `request` + `Agent` | A per-request `Agent` with a pinned DNS lookup (SSRF, §8.2). `undici.request` is used instead of global `fetch`, because `request` is guaranteed to be compatible with the installed `undici` Agent, and it gives direct access to status, headers and body. |
 | GitHub | **@octokit/rest** | Fine-grained PAT. |
 | Email | **Nodemailer** | Generic SMTP. |
 | Passwords | **argon2** (node-argon2), Argon2id | |
 | Images | **sharp** | Re-encodes logos to WebP (§11). |
 | IP checks | **ipaddr.js** | Private/reserved range detection. |
-| Frontend | **React 19** + **Vite** (current stable) | SPA served by Fastify. |
-| Routing / data | **react-router** (v7, library mode), **@tanstack/react-query** v5 | |
-| Forms | **react-hook-form** + `@hookform/resolvers/zod` | Matches shadcn/ui Form. |
+| Frontend | **React 19** + **Vite 8** | SPA served by Fastify. Admin routes are lazy-loaded, so Recharts and the forms aren't in the public bundle. |
+| Routing / data | **react-router** (v8, data router), **@tanstack/react-query** v5 | |
+| Forms | Controlled components + server-side Zod field errors | `react-hook-form` was dropped in M3: the forms are small, and the server already returns per-field messages (`error.fields`). |
 | Styling | **Tailwind CSS 4**, **shadcn/ui** (Tailwind v4 mode) | |
 | Charts | **Recharts 3** | |
 | Icons | **lucide-react**, **simple-icons** (server-side only, §11.5) | |
 | Fonts | **@fontsource-variable/geist**, **@fontsource-variable/geist-mono** | Bundled by Vite and served from our origin. |
-| Tests | **Vitest** (+ `@testing-library/react`, `jsdom`) | |
+| Tests | **Vitest 5** (+ `@testing-library/react`, `jsdom`) | |
 | Lint/format | **Biome** | One tool instead of ESLint + Prettier. |
 | Dev runner | **tsx** | `tsx watch src/server/index.ts`. |
-| Deployment | Docker + Docker Compose, host **Nginx**, **Let's Encrypt** (certbot) | |
+| Deployment | Docker + Docker Compose, host **Caddy** (automatic HTTPS via Let's Encrypt) | The VPS already runs Caddy for its other sites. |
 
 **Deviations from the requested stack, with justification:**
 
 1. **Custom session module instead of `@fastify/session`.** `@fastify/session` needs a custom SQLite store anyway. A ~100-line module on top of `@fastify/cookie` gives exactly what we need and nothing else: an opaque token, a SHA-256 hash in the DB, idle and absolute expiry, a CSRF token per session, and "revoke all". It is easier to audit. `@fastify/cookie` is still used.
-2. **Additions not in the original list:** `undici`, `ipaddr.js`, `sharp`, `react-router`, `@tanstack/react-query`, `react-hook-form`, `@fastify/{static,helmet,rate-limit,multipart}`, `better-sqlite3`, `tsx` and Biome. Each one is small and standard, and each replaces code we would otherwise write and secure ourselves.
+2. **Additions not in the original list:** `undici`, `ipaddr.js`, `sharp`, `react-router`, `@tanstack/react-query`, `@fastify/{static,helmet,rate-limit,multipart}`, `better-sqlite3`, `tsx` and Biome. Each one is small and standard, and each replaces code we would otherwise write and secure ourselves.
 3. **No relative-time library.** `Intl.RelativeTimeFormat` is enough.
 
 ### 2.2 Process model
 
 ```
                       ┌──────────────────────── VPS ─────────────────────────┐
- Internet ──443──►  Nginx (host) ──► 127.0.0.1:3000 ──► app container (1 Node process)
+ Internet ──443──►  Caddy (host) ──► 127.0.0.1:3200 ──► app container :3000 (1 Node process)
                       │                                   │
                       │                                   ├─ Fastify HTTP server
                       │                                   │    ├─ /api/public/*   (no auth)
@@ -199,7 +199,7 @@ All variables are validated by Zod at startup. Secrets MUST NOT be logged.
 | `HOST` | no | `0.0.0.0` | In the container. Compose publishes on `127.0.0.1` only. |
 | `APP_ORIGIN` | **yes** | – | e.g. `https://monitor.igorjoz.com`. Used for Origin/CSRF checks and links in emails. |
 | `DATA_DIR` | no | `/data` | Contains `monitor.db`, `uploads/`, `backups/`. |
-| `TRUST_PROXY` | no | `127.0.0.1` | Passed to Fastify `trustProxy`. Only Nginx's address. |
+| `TRUST_PROXY` | no | `127.0.0.1` | Passed to Fastify `trustProxy` (comma-separated IPs/CIDRs). Only the proxy's address as the app sees it: in production `127.0.0.1,192.168.200.1`, the compose network gateway (§16.4). |
 | `SESSION_IDLE_DAYS` | no | `7` | |
 | `SESSION_ABSOLUTE_DAYS` | no | `30` | |
 | `GITHUB_TOKEN` | no | – | Fine-grained PAT. If unset, GitHub features show "Not configured". |
@@ -213,7 +213,9 @@ All variables are validated by Zod at startup. Secrets MUST NOT be logged.
 | `HEARTBEAT_URL` | no | – | External dead-man's-switch URL (e.g. a healthchecks.io check). |
 | `MONITOR_CONCURRENCY` | no | `8` | |
 | `ALLOW_PRIVATE_TARGETS` | no | `false` | **Dev/test only.** Allows localhost targets. Startup MUST refuse `true` when `NODE_ENV=production`. |
+| `JOBS_ENABLED` | no | `true` | `false` runs the API without background jobs (tests, a second dev instance). |
 | `LOG_LEVEL` | no | `info` | |
+| `GIT_SHA` | no | `dev` | Shown as the version on the System page. Set by the Docker build. |
 
 ---
 
@@ -244,7 +246,7 @@ projects-monitor/
 ├─ .dockerignore
 ├─ drizzle/                       # generated SQL migrations (committed)
 ├─ deploy/
-│  ├─ nginx/monitor.igorjoz.com.conf
+│  ├─ caddy/monitor.igorjoz.com.caddy
 │  ├─ backup.sh                   # host cron wrapper
 │  └─ RESTORE.md                  # restore procedure
 ├─ scripts/dev.mjs                # runs dev:server + dev:web together
@@ -322,16 +324,25 @@ projects-monitor/
                                   # IncidentsPage, TechnologiesPage, SystemPage
 ```
 
+**As built (M0–M7), differences from the tree above:**
+
+- `src/shared/types.ts` holds hand-written admin DTO interfaces. The Zod schemas in `src/shared/schemas/` cover inputs only (`auth.ts`, `project.ts`, `common.ts`). `schemas/public.ts` arrives in M10, together with the strict public response schemas.
+- Shared helpers live in `src/shared/`: `format.ts` (durations, ms, %), `url.ts` (URL normalisation, GitHub repo parsing, slugify) and `theme-init.ts` (the pre-paint theme script, and the source of the CSP hash). There is no `web/lib/format.ts`.
+- `classify.ts` is in `server/lib/`, next to `safe-fetch.ts`. The scheduler lives in `monitoring/service.ts` (`MonitorService.tick`). `monitoring/intervals.ts` and `stats-repo.ts` hold the uptime interval math and its DB loaders.
+- Web: `lib/query.ts` (QueryClient + query keys), `lib/theme.tsx`, `lib/use-now.ts` (a shared 15 s ticker). The admin project card is in `features/admin/project-card.tsx`. The public card is added in M10.
+- **No `components.json`.** The `components/ui/*` primitives are written in the shadcn/ui style (Radix via the `radix-ui` package, `cva`, `tailwind-merge`) rather than generated by the shadcn CLI. This avoids the CLI's network fetches and keeps each file reviewed.
+- `/admin/design` renders every design token in both themes (M0 acceptance).
+
 **npm scripts (contract):**
 
 | Script | Command |
 |---|---|
 | `dev:server` | `tsx watch src/server/index.ts` |
-| `dev:web` | `vite` (proxies `/api` and `/healthz` to `:3000`) |
+| `dev:web` | `vite` (proxies `/api` and `/healthz` to `:$PORT`, default `3000`) |
 | `dev` | runs both in parallel via a tiny `scripts/dev.mjs` (two child processes). No extra dependency. |
 | `build` | `vite build && tsc -p tsconfig.server.json` |
 | `start` | `node dist/server/index.js` |
-| `typecheck` | `tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json` |
+| `typecheck` | `tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.json --noEmit` (the last one includes tests) |
 | `lint` | `biome check .` |
 | `test` | `vitest run` |
 | `db:generate` | `drizzle-kit generate` |
@@ -494,6 +505,7 @@ Indexes: `checks_project_time_idx (project_id, checked_at)`, `checks_time_idx (c
 | down_ms | int | overlap with confirmed incidents |
 | degraded_ms | int | time covered by `slow` checks while not down |
 | paused_ms | int | |
+| gap_ms | int | overlap with `system_gaps` (needed for the "Monitor offline" segment state from rollups) |
 | check_count | int | |
 | fail_count | int | |
 | rt_count | int | number of response-time samples |
@@ -518,6 +530,7 @@ PK: `(project_id, hour_start)`.
 | cause_detail | text | sanitised |
 | last_error_kind | text | updated during the incident |
 | failed_check_count | int | |
+| closed_by_pause | bool | true when the incident was closed by pause, archive or URL change rather than by a successful check (no recovery email) |
 
 Indexes: `incidents_project_time_idx (project_id, started_at DESC)`, a partial unique index `incidents_one_open_idx ON incidents(project_id) WHERE resolved_at IS NULL`, and `incidents_open_idx (resolved_at)`.
 
@@ -684,7 +697,7 @@ Every route requires a valid session (`401 { code: 'unauthenticated' }` otherwis
 | `GET /api/admin/projects?q=&stage=&status=&tech=&visibility=&sort=&includeArchived=` | List with full admin card data. Filtering is done server-side. |
 | `POST /api/admin/projects` | Create. Body: `{ nameOverride?, descriptionOverride?, appUrl?, github?: { owner, repo, branchOverride? }, stage?, technologyIds?, publicSlug? }`. A URL **or** a repo **or** a name is required. Triggers an immediate GitHub sync and favicon fetch (async). Returns `201 AdminProjectDetail`. |
 | `GET /api/admin/projects/:id` | `AdminProjectDetail`: all fields, fetched vs. override values, monitor state, GitHub sync state, visibility flags. |
-| `PATCH /api/admin/projects/:id` | Partial update of basic fields, monitoring config and stage. `nameOverride: null` / `descriptionOverride: null` **restores the GitHub value**. Changing `appUrl` closes any open incident (resolved with `cause` unchanged and a note), resets `monitor_state`, and schedules a check. Setting stage `archived` pauses monitoring. |
+| `PATCH /api/admin/projects/:id` | Partial update of basic fields, monitoring config and stage. `nameOverride: null` / `descriptionOverride: null` **restores the GitHub value**. Changing `appUrl` closes any open incident (resolved with `cause` unchanged and a note), resets `monitor_state`, and schedules a check. Setting stage `archived` pauses monitoring; leaving `archived` resumes it. |
 | `DELETE /api/admin/projects/:id` | Hard delete, cascading to checks, rollups, incidents, notifications and files on disk. The UI confirms by asking for the project name to be typed. |
 | `PUT /api/admin/projects/:id/github` | Set or replace the repo `{ owner, repo, branchOverride? }`. Clears fetched data and runs a sync. `DELETE` on the same path unlinks the repo. |
 | `PUT /api/admin/projects/:id/technologies` | `{ technologyIds: number[] }` (ordered). |
@@ -753,7 +766,7 @@ Every route requires a valid session (`401 { code: 'unauthenticated' }` otherwis
 
 Implemented in memory (single process). The state is lost on restart, which is acceptable.
 
-- Per IP (from `request.ip`, with `trustProxy` set to Nginx only): **5 failed attempts per 15 minutes**. Further attempts get `429` with `Retry-After`.
+- Per IP (from `request.ip`, with `trustProxy` set to the reverse proxy only): **5 failed attempts per 15 minutes**. Further attempts get `429` with `Retry-After`.
 - Global: **20 failed attempts per hour** across all IPs triggers a 15-minute global login lock. This protects the single account from distributed guessing. Logged at `warn`.
 - A successful login clears the per-IP counter.
 - `@fastify/rate-limit` also applies a generic **60 req/min per IP** limit to `/api/auth/*` and **300 req/min per IP** to `/api/public/*`.
@@ -787,9 +800,9 @@ Defence in depth for every state-changing request (`POST/PUT/PATCH/DELETE`) unde
 
 Set via `@fastify/helmet`:
 
-- `Content-Security-Policy`: `default-src 'self'; script-src 'self' 'sha256-<theme-init>'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`. `style-src-attr 'unsafe-inline'` is needed because Recharts and Radix set inline `style` attributes. The theme init script's hash is computed at build time (see DESIGN.md §4).
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self' 'sha256-<theme-init>'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`. `style-src-attr 'unsafe-inline'` is needed because Recharts and Radix set inline `style` attributes. The theme init script's hash is computed at build time (see DESIGN.md §4). Two libraries inject `<style>` elements at runtime, which `style-src 'self'` blocks. Sonner's stylesheet is therefore imported statically (`sonner/dist/styles.css`). The scroll-lock rule from Radix's `react-remove-scroll` (`body[data-scroll-locked] { overflow: hidden }`) is copied into `globals.css`. The blocked injections are harmless, but they log CSP violations in the console.
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
-- `Strict-Transport-Security` is set by **Nginx** (one place).
+- `Strict-Transport-Security` is set by **Caddy** (one place).
 - `X-Powered-By` is absent (Fastify doesn't send it).
 
 ### 6.9 Logging hygiene
@@ -907,8 +920,8 @@ The algorithm for each hop:
    | IPv6 | `::/128`, `::1`, `fc00::/7`, `fe80::/10`, `ff00::/8`, `2001:db8::/32`, `64:ff9b::/96`, `2002::/16`, `100::/64`. IPv4-mapped (`::ffff:0:0/96`) and IPv4-compatible addresses are **unwrapped and rechecked** as IPv4. |
 
    The result is `error_kind = 'blocked_target'`.
-4. **Pin the connection** to the validated address. Use an `undici.Agent` per request, `{ connect: { lookup: (host, opts, cb) => cb(null, [{ address: vetted, family }]) }, keepAliveTimeout: 1, pipelining: 0 }`. Pass it as `dispatcher` to `fetch`. TLS SNI and certificate validation still use the original hostname. Pinning defeats **DNS rebinding**, because the connection goes to the address we validated, not a second resolution.
-5. **Request:** `fetch(url, { method: 'GET', redirect: 'manual', signal, dispatcher, headers: { 'user-agent': 'ProjectMonitor/1.0 (+https://monitor.igorjoz.com)', accept } })`.
+4. **Pin the connection** to the validated address. Use an `undici.Agent` per request, `{ connect: { lookup: (host, opts, cb) => cb(null, [{ address: vetted, family }]) }, keepAliveTimeout: 1, pipelining: 0 }`. Pass it as `dispatcher` to `undici.request`, and close it after the response. TLS SNI and certificate validation still use the original hostname. Pinning defeats **DNS rebinding**, because the connection goes to the address we validated, not a second resolution.
+5. **Request:** `undici.request(url, { method: 'GET', signal, dispatcher, headers: { 'user-agent': 'ProjectMonitor/1.0 (+https://monitor.igorjoz.com)', accept } })`.
 6. **Redirects:** on a `301/302/303/307/308` with a `Location`, resolve it relative to the current URL. Repeat from step 1, up to `maxRedirects` hops (`too_many_redirects` beyond that). A redirect from `https` to `http` is allowed and followed, but the final result records `downgradedToHttp: true` for the admin UI.
 7. **Body:**
    - `maxBodyBytes = 0`: call `response.body?.cancel()` immediately after headers. Monitoring always does this, which saves bandwidth and avoids memory buildup.
@@ -917,6 +930,8 @@ The algorithm for each hop:
 8. **Deadline:** one `AbortSignal.timeout(timeoutMs)` covers all hops.
 
 `ALLOW_PRIVATE_TARGETS=true` (dev/test only) skips step 3. The integration tests use local servers and toggle it per test, testing both modes.
+
+`undici.request` never follows redirects itself, so step 6 is done by `safeFetch`. For tests, `safeFetch` accepts an injected `resolver` and an `isAllowedAddress` predicate. This makes it possible to test a hop that redirects from an allowed local test server to a blocked address. Production code never passes these options.
 
 ### 8.3 One check
 
@@ -963,7 +978,7 @@ headersMs = round(performance.now() - t0)   // measured when the FINAL response 
 | any non-down | `fail` | `consecutive_failures += 1`; set `first_failure_at` if 0; if `< failure_threshold` → **keep the status**, schedule the confirmation re-check in 20 s | unchanged | – |
 | any non-down | `fail` | `consecutive_failures >= failure_threshold` | `down` | `openIncident(started_at = first_failure_at, confirmed_at = now)`, `enqueueNotification('down')` |
 | `down` | `fail` | | `down` | `updateIncident(last_error_kind, failed_check_count++)` |
-| `down` | `up`/`slow` | recovery after 1 success | `operational` (or `degraded` if slow) | `resolveIncident(resolved_at = check.checked_at)`, `enqueueNotification('recovered')` |
+| `down` | `up`/`slow` | recovery after 1 success; the slow streak restarts at the outage, so a single slow recovery check gives `operational` and a second consecutive slow one gives `degraded` | `operational` / `degraded` | `resolveIncident(resolved_at = check.checked_at)`, `enqueueNotification('recovered')` |
 
 - `pending`: the initial state after creation, URL change or resume, until the first check. While `pending` with unconfirmed failures, the UI shows "Pending · verifying".
 - `paused`: set by pause or archive, never by checks. Checks don't run while paused.
@@ -984,7 +999,7 @@ headersMs = round(performance.now() - t0)   // measured when the FINAL response 
   - insert `monitor_pauses(started_at = now, reason = 'manual')`
   - if an incident is open, resolve it at `now` and **do not** send a recovery email (`notifications.status = 'cancelled'` for `recovered`; the Incidents view marks it "Closed by pause")
 - **Resume:** close the pause row, set `status = pending`, `next_check_at = now`, and reset the counters.
-- **Archive** (stage set to `archived`): behaves like pause, with `reason = 'archived'`. Un-archiving does **not** auto-resume. The admin resumes explicitly.
+- **Archive** (stage set to `archived`): behaves like pause, with `reason = 'archived'`. Un-archiving (any other stage) **auto-resumes**: `monitoring_enabled = true`, the pause is closed and a check is scheduled, even if the project had been paused manually before it was archived.
 - **URL change:** treated as pause and resume in one step (`reason = 'url_changed'`), resetting state so the history of the old URL doesn't mix with the new one.
 - **URL removed:** close the open incident as above, delete `monitor_state`, so the status becomes `not_monitored`.
 
@@ -1123,7 +1138,7 @@ The resolved logo is computed on the server and sent as `{ url }` or `{ initials
 
 ### 11.2 Upload
 
-- `POST /api/admin/projects/:id/logo` with `@fastify/multipart`: `limits: { fileSize: 1 MiB, files: 1, fields: 0 }`. Nginx `client_max_body_size 2m`.
+- `POST /api/admin/projects/:id/logo` with `@fastify/multipart`: `limits: { fileSize: 1 MiB, files: 1, fields: 0 }`. Caddy `request_body max_size 2MB`.
 - Accepted inputs: PNG, JPEG, WebP, GIF (first frame) and SVG. The type is detected from **magic bytes**, never from the extension or client MIME type. SVG is detected by an XML root `<svg`.
 - **Processing with sharp:** `sharp(buf, { limitInputPixels: 4096*4096, animated: false }).resize(256, 256, { fit: 'contain', background: transparent }).webp({ quality: 90 })`.
   - SVG is **rasterised** (librsvg), so scripts and external references never reach the browser.
@@ -1200,7 +1215,7 @@ After deletion: `PRAGMA incremental_vacuum(2000)` and `PRAGMA optimize`. A weekl
 - **Coverage interval of a check:** `[t_i, min(t_{i+1}, t_i + 2 × interval))`, where `t_{i+1}` is the next check. A check "vouches" for at most two intervals. Beyond that, there's no data.
 - **Covered time `C`:** the total length of the coverage intervals clipped to `[A, B)`, minus overlaps with `monitor_pauses` and `system_gaps`. No checks happen in pauses, so they are naturally uncovered. Subtracting gaps is a safety net.
 - **Down time `D`:** the total overlap of confirmed incidents `[started_at, resolved_at ?? now)` with `[A, B)`, **intersected with covered time**, minus overlaps with pauses and system gaps. A system gap during an incident therefore counts as unknown, not down.
-- **Uptime** = `(C − D) / C`, shown with 2 decimals (`99.95%`). If `C < 1% of (B − A)`, show **"No data"** (`null`).
+- **Uptime** = `(C − D) / C`, shown with 2 decimals (`99.95%`). If `C < min(5 min, (B − A) / 2)`, show **"No data"** (`null`). The threshold is absolute rather than a share of the window, so a project monitored for a few hours still gets a 7 d / 30 d figure. **Young projects:** when the first kept check (or rollup) is later than the range start, the summary figures (uptime, coverage, down/degraded/paused time) are computed over `[first check, now)` and the response carries `since`; the UI labels the figure "Since first check …". Once history spans the whole range, `since` is `null` and the full range is used. Bar segments always span the full range; those before the first check render as No data.
 - **Coverage** = `C / (B − A − paused_time)`. The UI shows it in a tooltip ("Data coverage 97.3%") and as a warning chip when under 90%.
 - Degraded time counts as **up** for uptime. It is shown separately in the bars.
 - Unconfirmed failures (blips before confirmation) count as **up**, because they were not confirmed as an outage.
@@ -1229,7 +1244,7 @@ At startup, `app_kv.last_tick_at` is compared with now (§2.4). If more than 120
 | 7 d | `check_rollups_hourly` (168 rows) plus raw checks for the current partial hour | 56 × 3 h | 3 h (from hourly: weighted avg via `rt_sum/rt_count`, min of mins, max of maxes, max of p95 as an upper bound) |
 | 30 d | rollups (720 rows) plus the current hour raw | 30 × 1 day (UTC days) | 1 day |
 
-**Segment state** priority: `down` (any confirmed down overlap) > `degraded` (degraded_ms ≥ 10% of covered) > `up` (covered ≥ 50% of the bucket) > `paused` (paused ≥ 50%) > `offline` (system gap ≥ 50%) > `no_data`. The tooltip shows uptime %, coverage and down minutes for the segment.
+**Segment state:** `down` if there is any confirmed down overlap. Otherwise `degraded` if degraded_ms ≥ 10% of covered. Otherwise, whichever of `up` (covered), `paused`, `offline` (system gap) or `no_data` (the rest) has the largest share of the bucket. The largest share was chosen over fixed 50% thresholds, so that a bucket split three ways still gets a sensible state. The tooltip shows uptime %, coverage and down minutes for the segment.
 
 Results for public endpoints are memoised in memory for 60 s per `(slug, range)`.
 
@@ -1403,8 +1418,9 @@ Vitest only. There are no E2E/Playwright tests (out of scope). Tests are colocat
 
 ### 16.1 Topology
 
-- The VPS runs Docker Engine (with the Compose plugin) and **host Nginx** with certbot. The VPS likely already serves igorjoz.com, so the existing Nginx is reused. Nginx in a container would duplicate it.
-- One container, `app`, listens on `127.0.0.1:3000` (never on a public interface).
+- The VPS runs Docker Engine (with the Compose plugin) and **host Caddy**, which already serves igorjoz.com and other sites from `/etc/caddy/Caddyfile` (one imported file per site). The existing Caddy is reused. A proxy in a container would duplicate it.
+- DNS: a wildcard `*.igorjoz.com` A/AAAA record points every subdomain at the VPS, so `monitor.igorjoz.com` needs no DNS change of its own.
+- One container, `app`, listens on port 3000 inside the container and is published on `127.0.0.1:3200` (never on a public interface). Host port 3000 is taken by another app on the VPS.
 - Data lives in `./data` on the host, bind-mounted to `/data`:
   - `monitor.db`, `-wal`, `-shm`
   - `uploads/logos/`
@@ -1415,18 +1431,19 @@ Vitest only. There are no E2E/Playwright tests (out of scope). Tests are colocat
 ```dockerfile
 # syntax=docker/dockerfile:1
 FROM node:24-bookworm-slim AS deps
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*              # better-sqlite3 has no prebuilt binary for Node 24 (risk R1)
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci                                     # better-sqlite3, argon2, sharp use prebuilt binaries for linux-x64/arm64
+RUN npm ci
 
 FROM deps AS build
 COPY . .
-ARG GIT_SHA=dev
-ENV GIT_SHA=$GIT_SHA
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-bookworm-slim AS runtime
-ENV NODE_ENV=production DATA_DIR=/data PORT=3000
+ARG GIT_SHA=dev
+ENV NODE_ENV=production DATA_DIR=/data PORT=3000 GIT_SHA=$GIT_SHA
 WORKDIR /app
 RUN groupadd -r app && useradd -r -g app -u 10001 app && mkdir -p /data && chown app:app /data
 COPY --from=build --chown=app:app /app/node_modules ./node_modules
@@ -1440,7 +1457,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 CMD ["node", "dist/server/index.js"]
 ```
 
-Use the Debian slim base, not Alpine. Prebuilt binaries for better-sqlite3, argon2 and sharp target glibc, and Alpine/musl may require compiling them.
+Use the Debian slim base, not Alpine. Prebuilt binaries for argon2 and sharp target glibc, and Alpine/musl may require compiling them. better-sqlite3 is compiled from source in the build stages (the toolchain never reaches the runtime image).
 
 ### 16.3 docker-compose.yml (outline)
 
@@ -1451,8 +1468,9 @@ services:
     image: projects-monitor:latest
     restart: unless-stopped
     env_file: .env
-    ports: ["127.0.0.1:3000:3000"]
+    ports: ["127.0.0.1:3200:3000"]
     volumes: ["./data:/data"]
+    networks: [monitor]
     stop_grace_period: 15s
     logging:
       driver: json-file
@@ -1460,44 +1478,48 @@ services:
     deploy:
       resources:
         limits: { memory: 512m }
+
+networks:
+  monitor:
+    ipam:
+      config: [{ subnet: 192.168.200.0/29, gateway: 192.168.200.1 }]
 ```
+
+- The **fixed subnet** makes the gateway address stable. Requests from host Caddy to the published port reach the app from that gateway (`192.168.200.1`), not from `127.0.0.1`, so it is listed in `TRUST_PROXY`.
 
 - **Auto-start after a VPS reboot:** run `systemctl enable docker`. `restart: unless-stopped` restarts the container on boot and after crashes.
 - **Log rotation:** the json-file driver with `max-size`/`max-file`, about 50 MB maximum. The app logs JSON to stdout (pino).
 - `.env` lives on the server only, with `chmod 600`. `.env.example` is committed.
 
-### 16.4 Nginx (`deploy/nginx/monitor.igorjoz.com.conf`)
+### 16.4 Caddy (`deploy/caddy/monitor.igorjoz.com.caddy`)
 
-```nginx
-server {
-    listen 80;
-    server_name monitor.igorjoz.com;
-    location /.well-known/acme-challenge/ { root /var/www/certbot; }
-    location / { return 301 https://$host$request_uri; }
-}
-server {
-    listen 443 ssl;
-    http2 on;
-    server_name monitor.igorjoz.com;
-    ssl_certificate     /etc/letsencrypt/live/monitor.igorjoz.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/monitor.igorjoz.com/privkey.pem;
-    include /etc/letsencrypt/options-ssl-nginx.conf;
-    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-    client_max_body_size 2m;
-    gzip on; gzip_types application/json text/css application/javascript image/svg+xml;
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $remote_addr;   # overwrite, don't append (no spoofing)
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 30s;
-    }
+Installed as `/etc/caddy/monitor.caddy` and imported from `/etc/caddy/Caddyfile` (`import /etc/caddy/monitor.caddy`), like the VPS's other sites.
+
+```caddy
+monitor.igorjoz.com {
+	encode zstd gzip
+	request_body {
+		max_size 2MB
+	}
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:3200 {
+		transport http {
+			response_header_timeout 30s
+		}
+	}
+	log {
+		output file /var/log/caddy/monitor.log
+	}
 }
 ```
 
-- **HTTPS:** run `certbot --nginx -d monitor.igorjoz.com` (or webroot). Renewal is handled by the certbot systemd timer, with a deploy hook `systemctl reload nginx`.
-- The app's `trustProxy` must trust only `127.0.0.1` and the Docker bridge gateway (configurable `TRUST_PROXY`), so `request.ip` is reliable for rate limiting.
+- **HTTPS:** Caddy obtains and renews the certificate itself (HTTP-01) and redirects HTTP to HTTPS. No certbot.
+- Apply changes with `sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy`. A reload doesn't drop the other sites' connections, and an invalid config is rejected without affecting them.
+- **No X-Forwarded-For spoofing:** with no `trusted_proxies` configured, Caddy replaces any client-sent `X-Forwarded-For` with the real peer address. It also sets `X-Forwarded-Proto` and passes `Host` through by default.
+- The app's `trustProxy` must trust only `127.0.0.1` and the compose network gateway `192.168.200.1` (configurable `TRUST_PROXY`), so `request.ip` is reliable for rate limiting.
 - Vite emits hashed asset filenames. Fastify static serves `/assets/*` with `Cache-Control: public, max-age=31536000, immutable` and `index.html` with `no-cache`.
 
 ### 16.5 Migrations
@@ -1519,12 +1541,13 @@ docker compose ps && curl -fsS https://monitor.igorjoz.com/healthz
 
 First install:
 
-1. clone
-2. `cp .env.example .env`, then edit it
-3. `mkdir data && chown 10001:10001 data`
-4. Nginx site + certbot
+1. clone to `/opt/projects-monitor`
+2. `cp .env.example .env && chmod 600 .env`, then edit it
+3. `mkdir data && sudo chown 10001:10001 data`
+4. Caddy site: copy `deploy/caddy/monitor.igorjoz.com.caddy` to `/etc/caddy/monitor.caddy`, import it, validate and reload (§16.4)
 5. `docker compose up -d`
 6. `docker compose exec app node dist/server/cli.js admin:create --username igor`
+7. Backup cron (`crontab -e`): `30 2 * * * /opt/projects-monitor/deploy/backup.sh >> /opt/projects-monitor/backup.log 2>&1`
 
 ### 16.7 Backups (WAL-safe)
 
@@ -1533,7 +1556,7 @@ First install:
   - run `PRAGMA integrity_check` on the copy
   - gzip it to `/data/backups/monitor-YYYYMMDD-HHMM.db.gz`
   - tar `uploads/` to `/data/backups/uploads-YYYYMMDD-HHMM.tar.gz`
-- The host cron runs `deploy/backup.sh` daily at 02:30. It calls `docker compose exec -T app node dist/server/cli.js backup`, prunes local backups older than 14 days, and optionally runs `rclone`/`rsync` to off-site storage (configurable, documented). Off-site copies matter, because backups on the same VPS don't survive losing the VPS.
+- The host cron runs `deploy/backup.sh` daily at 02:30. It calls `docker compose exec -T app node dist/server/cli.js backup`, prunes local backups older than 14 days (inside the container, because the files belong to uid 10001), and optionally copies `data/backups` off-site with `rclone` (`BACKUP_RCLONE_REMOTE`) or `rsync` (`BACKUP_RSYNC_TARGET`). Off-site copies matter, because backups on the same VPS don't survive losing the VPS.
 - Expected size: tens of MB compressed. See §16.10.
 
 ### 16.8 Restore procedure (`deploy/RESTORE.md`)
@@ -1608,7 +1631,7 @@ M0 ─► M1 ─► M2 ─► M3 ─┬─► M4 ─► M5 ─► M6 ─► M7 �
                       └─► M9 (needs M3 + M4) ────┼─► M10 ─► M11 ─► M12 ─► M13
 ```
 
-M8 and M9 can be done in either order after their prerequisites. A **private early deployment** (M12 subset: Docker + Nginx + backups) MAY happen right after M7, so real monitoring data accumulates while the public parts are built. This is recommended.
+M8 and M9 can be done in either order after their prerequisites. A **private early deployment** (M12 subset: Docker + Caddy + backups) MAY happen right after M7, so real monitoring data accumulates while the public parts are built. This is recommended.
 
 | Stage | Name | Scope |
 |---|---|---|
@@ -1624,7 +1647,7 @@ M8 and M9 can be done in either order after their prerequisites. A **private ear
 | **M9** | Logos | Upload pipeline (sharp), favicon discovery, ICO handling, `files` storage, the access-checked `/api/logos/:id`, `LogoAvatar` with initials fallback, logo section in the editor. |
 | **M10** | Visibility & public dashboard | Visibility flags API, `public-dto` builder, all `/api/public/*` routes, response schemas, public stats, Public Dashboard (hero, stats, filters, bento grid), Public Project page, editor Visibility section with live preview and warnings, leakage-matrix tests. |
 | **M11** | Admin dashboard completion | Summary stats, recent GitHub activity, table view, search/filter/sort (server-side), quick edit popover, Technologies page, System page (jobs, gaps, DB size, GitHub token, SMTP test). |
-| **M12** | Deployment & operations | Dockerfile, compose, Nginx conf, certbot steps, `backup` CLI + `deploy/backup.sh` + cron, RESTORE.md + drill, heartbeat job, watchdog, README (install, deploy, recover, same-VPS limitation), optional GitHub Actions CI. |
+| **M12** | Deployment & operations | Dockerfile, compose, Caddy site file, `backup` CLI + `deploy/backup.sh` + cron, RESTORE.md + drill, heartbeat job, watchdog, README (install, deploy, recover, same-VPS limitation), optional GitHub Actions CI. |
 | **M13** | Hardening & MVP sign-off | Security checklist (§20), accessibility pass (keyboard, contrast, screen reader labels), mobile pass, performance check (bundle size, tick lag), copy review, fix list, tag `v1.0.0`. |
 
 ---
@@ -1768,10 +1791,10 @@ The MVP is done when **all** of the following are true:
 - [ ] Argon2id, hashed server-side sessions, `__Host-` cookie with HttpOnly/Secure/SameSite=Strict, CSRF token + Origin check, login rate limiting, CLI-only bootstrap and recovery.
 - [ ] SSRF protection covers private/reserved IPs, IPv6/mapped forms, DNS rebinding (pinned connections) and every redirect hop. Timeouts and size limits are in place.
 - [ ] No secrets in the repo, logs, API responses or frontend bundle (`grep` the built `dist/web` for `GITHUB_TOKEN` values and `SMTP_PASS`).
-- [ ] CSP and security headers are present. HSTS is set via Nginx.
+- [ ] CSP and security headers are present. HSTS is set via Caddy.
 
 **Operations**
-- [ ] Runs from Docker Compose behind Nginx with HTTPS at `monitor.igorjoz.com`. Survives reboots and crashes. Migrations run automatically.
+- [ ] Runs from Docker Compose behind Caddy with HTTPS at `monitor.igorjoz.com`. Survives reboots and crashes. Migrations run automatically.
 - [ ] Daily WAL-safe backups of the DB and uploads with pruning. The restore procedure is documented and was tested once.
 - [ ] Health check, bounded logs, retention and rollups are running.
 - [ ] The README documents install, deploy, backup/restore, admin recovery, PAT setup (minimal permissions), SMTP configuration, the optional heartbeat, and the same-VPS limitation.
@@ -1797,9 +1820,9 @@ These simplify implementation **without losing any required functionality**.
 | S7 | **Simple Icons resolved on the server and stored in the DB.** | It avoids shipping the multi-MB icon package to browsers, and icons survive package updates. |
 | S8 | **In-memory rate limiting and throttles.** | Single process. Losing counters on restart is harmless. |
 | S9 | **No incidents or emails for "degraded".** | The brief asks for emails on confirmed outage and recovery only. Degraded is visible in the UI and the bars. |
-| S10 | **Host Nginx + certbot** rather than containers. | The VPS already runs Nginx for igorjoz.com. One fewer container, and certificate renewal uses the standard systemd timer. |
+| S10 | **Host Caddy** rather than a proxy container. | The VPS already runs Caddy for igorjoz.com and other sites. One fewer container, and Caddy issues and renews certificates automatically. |
 | S11 | **Fixed segment counts and UTC buckets.** | Simple, deterministic and cacheable. Local-time day boundaries would add DST edge cases for little value. |
-| S12 | **No WebSockets/SSE.** Polling every 30–60 s. | Data changes on a 60 s cadence anyway, and polling is simpler and more robust behind Nginx. |
+| S12 | **No WebSockets/SSE.** Polling every 30–60 s. | Data changes on a 60 s cadence anyway, and polling is simpler and more robust behind a reverse proxy. |
 
 ---
 

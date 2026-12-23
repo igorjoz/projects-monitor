@@ -1,0 +1,33 @@
+# Production stack (ROADMAP §16.3). Host Caddy proxies monitor.igorjoz.com to 127.0.0.1:3200.
+services:
+  app:
+    build:
+      context: .
+      args:
+        GIT_SHA: "${GIT_SHA:-dev}"
+    image: projects-monitor:latest
+    restart: unless-stopped
+    env_file: .env
+    # Loopback only. 3000 on the host is taken by another app on this VPS.
+    ports: ["127.0.0.1:3200:3000"]
+    volumes: ["./data:/data"]
+    networks: [monitor]
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+networks:
+  monitor:
+    # Fixed subnet, so the gateway address (what the app sees as the proxy's IP) is stable
+    # and can be listed in TRUST_PROXY.
+    ipam:
+      config:
+        - subnet: 192.168.200.0/29
+          gateway: 192.168.200.1

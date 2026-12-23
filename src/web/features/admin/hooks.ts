@@ -1,0 +1,123 @@
+import type { Range } from '@shared/constants';
+import type {
+  AdminProjectDto,
+  ManualCheckResultDto,
+  MonitorStateDto,
+  OverviewDto,
+  ResponseSeriesDto,
+  SystemDto,
+  TechnologyDto,
+  UptimeDto,
+} from '@shared/types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { api, errorMessage } from '@/lib/api';
+import { ADMIN_POLL_MS, qk } from '@/lib/query';
+import { bumpNow } from '@/lib/use-now';
+
+export const useOverview = () =>
+  useQuery({
+    queryKey: qk.overview,
+    queryFn: () => api.get<OverviewDto>('/api/admin/overview'),
+    refetchInterval: ADMIN_POLL_MS,
+  });
+
+export const useProjects = (includeArchived: boolean) =>
+  useQuery({
+    queryKey: qk.projects({ includeArchived }),
+    queryFn: () =>
+      api
+        .get<{ items: AdminProjectDto[] }>(`/api/admin/projects?includeArchived=${includeArchived}`)
+        .then((r) => r.items),
+    refetchInterval: ADMIN_POLL_MS,
+  });
+
+export const useProject = (id: number) =>
+  useQuery({
+    queryKey: qk.project(id),
+    queryFn: () => api.get<AdminProjectDto>(`/api/admin/projects/${id}`),
+    refetchInterval: ADMIN_POLL_MS,
+  });
+
+export const useUptime = (id: number, range: Range, enabled = true) =>
+  useQuery({
+    queryKey: qk.uptime(id, range),
+    queryFn: () => api.get<UptimeDto>(`/api/admin/projects/${id}/uptime?range=${range}`),
+    refetchInterval: ADMIN_POLL_MS * 2,
+    enabled,
+  });
+
+export const useResponseTimes = (id: number, range: Range) =>
+  useQuery({
+    queryKey: qk.responseTimes(id, range),
+    queryFn: () => api.get<ResponseSeriesDto>(`/api/admin/projects/${id}/response-times?range=${range}`),
+    refetchInterval: ADMIN_POLL_MS * 2,
+  });
+
+export const useTechnologies = () =>
+  useQuery({
+    queryKey: qk.technologies,
+    queryFn: () => api.get<{ items: TechnologyDto[] }>('/api/admin/technologies').then((r) => r.items),
+    staleTime: 60_000,
+  });
+
+export const useSystem = () =>
+  useQuery({
+    queryKey: qk.system,
+    queryFn: () => api.get<SystemDto>('/api/admin/system'),
+    refetchInterval: ADMIN_POLL_MS,
+  });
+
+/** Writes a fresh monitor state into every cached copy of the project. */
+function useApplyMonitor() {
+  const qc = useQueryClient();
+  return (id: number, monitor: MonitorStateDto) => {
+    qc.setQueryData<AdminProjectDto>(qk.project(id), (p) => (p ? { ...p, monitor } : p));
+    qc.setQueriesData<AdminProjectDto[]>({ queryKey: qk.projectsAll }, (list) =>
+      Array.isArray(list) ? list.map((p) => (p.id === id ? { ...p, monitor } : p)) : list,
+    );
+    bumpNow();
+    void qc.invalidateQueries({ queryKey: qk.overview });
+    void qc.invalidateQueries({ queryKey: qk.checks(id) });
+    void qc.invalidateQueries({ queryKey: qk.incidentsAll });
+  };
+}
+
+export function useCheckNow() {
+  const apply = useApplyMonitor();
+  return useMutation({
+    mutationFn: (id: number) => api.post<ManualCheckResultDto>(`/api/admin/projects/${id}/check`),
+    onSuccess: (r, id) => {
+      apply(id, r.monitor);
+      const c = r.check;
+      if (c.outcome === 'fail') toast.error('Check failed', { description: c.errorDetail ?? undefined });
+      else
+        toast.success(`Check ${c.outcome === 'slow' ? 'slow' : 'OK'}`, {
+          description: `${c.httpStatus ?? ''} · ${c.responseMs ?? '—'} ms`,
+        });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
+export function usePauseResume() {
+  const apply = useApplyMonitor();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: number; action: 'pause' | 'resume' }) =>
+      api.post<{ monitor: MonitorStateDto }>(`/api/admin/projects/${id}/monitoring/${action}`),
+    onSuccess: (r, { id, action }) => {
+      apply(id, r.monitor);
+      toast.success(action === 'pause' ? 'Monitoring paused' : 'Monitoring resumed');
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
+export function useInvalidateProject() {
+  const qc = useQueryClient();
+  return (id?: number) => {
+    void qc.invalidateQueries({ queryKey: qk.projectsAll });
+    void qc.invalidateQueries({ queryKey: qk.overview });
+    if (id !== undefined) void qc.invalidateQueries({ queryKey: qk.project(id) });
+  };
+}

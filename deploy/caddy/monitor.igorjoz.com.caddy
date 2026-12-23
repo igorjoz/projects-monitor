@@ -1,0 +1,31 @@
+# Host Caddy site for the monitor (ROADMAP §16.4).
+# Install: sudo cp deploy/caddy/monitor.igorjoz.com.caddy /etc/caddy/monitor.caddy
+#          add `import /etc/caddy/monitor.caddy` to /etc/caddy/Caddyfile
+#          sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# Caddy obtains and renews the certificate itself (HTTP-01), and redirects HTTP to HTTPS.
+monitor.igorjoz.com {
+	encode zstd gzip
+
+	# Logo uploads are capped at 1 MiB by the app; this is the outer limit.
+	request_body {
+		max_size 2MB
+	}
+
+	# HSTS lives here only (the app sets every other security header, including the CSP).
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+
+	# Caddy replaces any client-sent X-Forwarded-For with the real peer address (no trusted_proxies
+	# configured), so the app's rate limiting cannot be bypassed by spoofing the header.
+	reverse_proxy 127.0.0.1:3200 {
+		transport http {
+			response_header_timeout 30s
+		}
+	}
+
+	log {
+		output file /var/log/caddy/monitor.log
+	}
+}

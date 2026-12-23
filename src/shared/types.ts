@@ -1,0 +1,231 @@
+// Response DTO types for the admin API. Public DTOs live in schemas/public.ts (added in M10).
+import type {
+  CheckOutcome,
+  ErrorKind,
+  GithubErrorKind,
+  GithubSyncStatus,
+  LogoMode,
+  MonitorStatus,
+  NotificationEvent,
+  NotificationStatus,
+  Range,
+  SegmentState,
+  Stage,
+  VisibilityField,
+} from './constants.js';
+
+export interface TechnologyDto {
+  id: number;
+  slug: string;
+  name: string;
+  iconPath: string | null;
+  hex: string | null;
+  isCustom: boolean;
+  usageCount?: number;
+}
+
+export interface MonitorStateDto {
+  status: MonitorStatus;
+  /** True while an unconfirmed failure streak is being verified. */
+  verifying: boolean;
+  consecutiveFailures: number;
+  lastCheckAt: number | null;
+  lastResponseMs: number | null;
+  lastHttpStatus: number | null;
+  lastFailureKind: ErrorKind | null;
+  nextCheckAt: number | null;
+  statusChangedAt: number | null;
+  openIncidentId: number | null;
+}
+
+export interface GithubCommitDto {
+  sha: string;
+  at: number;
+  message: string;
+  author: string | null;
+  url: string | null;
+}
+
+export interface GithubDto {
+  owner: string;
+  repo: string;
+  branchOverride: string | null;
+  name: string | null;
+  description: string | null;
+  htmlUrl: string | null;
+  isPrivate: boolean | null;
+  defaultBranch: string | null;
+  trackedBranch: string | null;
+  lastCommit: GithubCommitDto | null;
+  syncStatus: GithubSyncStatus;
+  syncErrorKind: GithubErrorKind | null;
+  lastSyncAttemptAt: number | null;
+  lastSyncSuccessAt: number | null;
+}
+
+export interface MonitoringConfigDto {
+  enabled: boolean;
+  checkIntervalS: number;
+  timeoutMs: number;
+  degradedThresholdMs: number;
+  failureThreshold: number;
+}
+
+export interface AdminProjectDto {
+  id: number;
+  publicSlug: string;
+  displayName: string;
+  displayDescription: string | null;
+  nameOverride: string | null;
+  descriptionOverride: string | null;
+  appUrl: string | null;
+  stage: Stage;
+  isPublic: boolean;
+  sortOrder: number;
+  logoMode: LogoMode;
+  monitoring: MonitoringConfigDto;
+  monitor: MonitorStateDto;
+  github: GithubDto | null;
+  technologies: TechnologyDto[];
+  visibility: Record<VisibilityField, boolean>;
+  uptime7d: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CheckDto {
+  id: number;
+  checkedAt: number;
+  outcome: CheckOutcome;
+  httpStatus: number | null;
+  responseMs: number | null;
+  errorKind: ErrorKind | null;
+  errorDetail: string | null;
+  isConfirmation: boolean;
+  isManual: boolean;
+}
+
+export interface ManualCheckResultDto {
+  check: CheckDto;
+  monitor: MonitorStateDto;
+}
+
+export interface NotificationSummaryDto {
+  id: number;
+  status: NotificationStatus;
+  attempts: number;
+  lastError: string | null;
+  sentAt: number | null;
+}
+
+export interface IncidentDto {
+  id: number;
+  projectId: number;
+  projectName: string;
+  projectSlug: string;
+  startedAt: number;
+  confirmedAt: number;
+  resolvedAt: number | null;
+  durationMs: number;
+  causeKind: ErrorKind;
+  causeHttpStatus: number | null;
+  causeDetail: string | null;
+  lastErrorKind: ErrorKind | null;
+  failedCheckCount: number;
+  /** True when a monitor-offline period overlaps the incident. */
+  overlapsMonitorGap: boolean;
+  /** True when the incident was closed because monitoring was paused or the URL changed. */
+  closedByPause: boolean;
+  notifications: Partial<Record<NotificationEvent, NotificationSummaryDto>>;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+export interface UptimeSegmentDto {
+  start: number;
+  end: number;
+  state: SegmentState;
+  uptime: number | null;
+  downMs: number;
+  coverage: number;
+}
+
+export interface UptimeDto {
+  range: Range;
+  /** Set when monitoring started inside the range: the summary figures cover [since, now). */
+  since: number | null;
+  percent: number | null;
+  coverage: number;
+  coveredMs: number;
+  downMs: number;
+  degradedMs: number;
+  pausedMs: number;
+  gapMs: number;
+  segments: UptimeSegmentDto[];
+}
+
+export interface ResponsePointDto {
+  t: number;
+  end: number;
+  avgMs: number | null;
+  minMs: number | null;
+  maxMs: number | null;
+  p95Ms: number | null;
+  failCount: number;
+  hasDowntime: boolean;
+}
+
+export interface ResponseSeriesDto {
+  range: Range;
+  thresholdMs: number;
+  summary: { lastMs: number | null; avgMs: number | null; minMs: number | null; maxMs: number | null };
+  points: ResponsePointDto[];
+}
+
+export interface OverviewDto {
+  counts: Record<MonitorStatus, number> & { total: number; archived: number };
+  activeIncidents: IncidentDto[];
+  recentCommits: {
+    projectId: number;
+    projectName: string;
+    logoMode: LogoMode;
+    sha: string;
+    at: number;
+    message: string;
+  }[];
+  monitor: { lastTickAt: number | null; jobsEnabled: boolean };
+  github: { configured: boolean };
+  smtp: { configured: boolean };
+}
+
+export interface JobStatusDto {
+  name: string;
+  schedule: string;
+  running: boolean;
+  lastStartedAt: number | null;
+  lastFinishedAt: number | null;
+  lastDurationMs: number | null;
+  lastError: string | null;
+}
+
+export interface SystemDto {
+  version: string;
+  startedAt: number;
+  jobs: JobStatusDto[];
+  db: { sizeBytes: number; walBytes: number; rows: Record<string, number> };
+  systemGaps: { startedAt: number; endedAt: number }[];
+  heartbeatConfigured: boolean;
+  smtpConfigured: boolean;
+  githubConfigured: boolean;
+  lastTickAt: number | null;
+}
+
+export interface SimpleIconHit {
+  slug: string;
+  title: string;
+  hex: string;
+  path: string;
+}

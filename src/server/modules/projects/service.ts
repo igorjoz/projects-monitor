@@ -1,0 +1,305 @@
+import { and, eq, inArray, ne } from 'drizzle-orm';
+import type { MonitorStatus, Stage } from '../../../shared/constants.js';
+import {
+  projectCreateBody,
+  projectGithubBody,
+  projectPatchBody,
+  projectTechnologiesBody,
+} from '../../../shared/schemas/project.js';
+import type { AdminProjectDto } from '../../../shared/types.js';
+import { hostnameOf, slugify } from '../../../shared/url.js';
+import type { AppContext } from '../../context.js';
+import type { Db } from '../../db/client.js';
+import { githubRepos, projects, projectTechnologies, technologies } from '../../db/schema.js';
+import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
+import { parse } from '../../lib/http.js';
+import { uptime7d } from '../monitoring/stats-repo.js';
+import { loadAggregate, loadAggregates, toAdminProjectDto } from './repo.js';
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+function uniqueSlug(tx: Tx, base: string, exceptId?: number): string {
+  const root = slugify(base) || 'project';
+  for (let i = 1; i < 1000; i++) {
+    const candidate = i === 1 ? root : `${root.slice(0, 55)}-${i}`;
+    const taken = tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(
+        exceptId
+          ? and(eq(projects.publicSlug, candidate), ne(projects.id, exceptId))
+          : eq(projects.publicSlug, candidate),
+      )
+      .get();
+    if (!taken) return candidate;
+  }
+  throw conflict('Could not generate a unique slug.');
+}
+
+function assertSlugFree(tx: Tx, slug: string, exceptId?: number) {
+  const taken = tx
+    .select({ id: projects.id })
+    .from(projects)
+    .where(
+      exceptId
+        ? and(eq(projects.publicSlug, slug), ne(projects.id, exceptId))
+        : eq(projects.publicSlug, slug),
+    )
+    .get();
+  if (taken)
+    throw conflict('This slug is already used by another project.', { publicSlug: 'Slug is taken.' });
+}
+
+function assertRepoFree(tx: Tx, owner: string, repo: string, exceptProjectId?: number) {
+  const taken = tx
+    .select({ projectId: githubRepos.projectId })
+    .from(githubRepos)
+    .where(and(eq(githubRepos.owner, owner), eq(githubRepos.repo, repo)))
+    .get();
+  if (taken && taken.projectId !== exceptProjectId) {
+    throw conflict('This repository is already linked to another project.', {
+      'github.repo': 'Repository already linked.',
+    });
+  }
+}
+
+function writeTechnologies(tx: Tx, projectId: number, ids: number[]) {
+  const unique = [...new Set(ids)];
+  if (unique.length) {
+    const found = tx
+      .select({ id: technologies.id })
+      .from(technologies)
+      .where(inArray(technologies.id, unique))
+      .all();
+    if (found.length !== unique.length)
+      throw badRequest('Unknown technology.', { technologyIds: 'Unknown technology.' });
+  }
+  tx.delete(projectTechnologies).where(eq(projectTechnologies.projectId, projectId)).run();
+  unique.forEach((technologyId, position) => {
+    tx.insert(projectTechnologies).values({ projectId, technologyId, position }).run();
+  });
+}
+
+function emptyGithubFields() {
+  return {
+    ghId: null,
+    name: null,
+    description: null,
+    htmlUrl: null,
+    isPrivate: null,
+    defaultBranch: null,
+    trackedBranch: null,
+    lastCommitSha: null,
+    lastCommitAt: null,
+    lastCommitMessage: null,
+    lastCommitAuthor: null,
+    lastCommitUrl: null,
+    repoEtag: null,
+    commitEtag: null,
+    syncStatus: 'never' as const,
+    syncErrorKind: null,
+    lastSyncAttemptAt: null,
+    lastSyncSuccessAt: null,
+  };
+}
+
+export class ProjectsService {
+  constructor(private readonly ctx: AppContext) {}
+
+  private get db() {
+    return this.ctx.db;
+  }
+
+  getDto(id: number): AdminProjectDto {
+    const a = loadAggregate(this.db, id);
+    if (!a) throw notFound();
+    const now = this.ctx.clock.now();
+    return toAdminProjectDto(a, { uptime7d: a.state ? uptime7d(this.db, a.project, now) : null });
+  }
+
+  list(filter: {
+    q?: string;
+    stage?: Stage;
+    status?: MonitorStatus;
+    includeArchived?: boolean;
+  }): AdminProjectDto[] {
+    const now = this.ctx.clock.now();
+    const q = filter.q?.trim().toLowerCase();
+    return loadAggregates(this.db)
+      .map((a) => toAdminProjectDto(a, { uptime7d: a.state ? uptime7d(this.db, a.project, now) : null }))
+      .filter((p) => {
+        if (!filter.includeArchived && !filter.stage && p.stage === 'archived') return false;
+        if (filter.stage && p.stage !== filter.stage) return false;
+        if (filter.status && p.monitor.status !== filter.status) return false;
+        if (q) {
+          const hay = [
+            p.displayName,
+            p.publicSlug,
+            p.appUrl ?? '',
+            p.github ? `${p.github.owner}/${p.github.repo}` : '',
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+  }
+
+  create(input: unknown): AdminProjectDto {
+    const body = parse(projectCreateBody, input);
+    const now = this.ctx.clock.now();
+    const id = this.db.transaction((tx) => {
+      const slugBase =
+        body.nameOverride ??
+        body.github?.repo ??
+        (body.appUrl ? hostnameOf(body.appUrl).split('.')[0]! : 'project');
+      let publicSlug: string;
+      if (body.publicSlug) {
+        assertSlugFree(tx, body.publicSlug);
+        publicSlug = body.publicSlug;
+      } else {
+        publicSlug = uniqueSlug(tx, slugBase);
+      }
+      if (body.github) assertRepoFree(tx, body.github.owner, body.github.repo);
+      const stage = body.stage ?? 'development';
+      const project = tx
+        .insert(projects)
+        .values({
+          publicSlug,
+          nameOverride: body.nameOverride ?? null,
+          descriptionOverride: body.descriptionOverride ?? null,
+          appUrl: body.appUrl ?? null,
+          stage,
+          isPublic: false,
+          monitoringEnabled: stage !== 'archived',
+          ...body.monitoring,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .get();
+      if (body.github) {
+        tx.insert(githubRepos)
+          .values({
+            projectId: project.id,
+            owner: body.github.owner,
+            repo: body.github.repo,
+            branchOverride: body.github.branchOverride,
+            ...emptyGithubFields(),
+          })
+          .run();
+      }
+      if (body.technologyIds) writeTechnologies(tx, project.id, body.technologyIds);
+      if (project.appUrl) this.ctx.monitor.insertState(tx, project, now);
+      return project.id;
+    });
+    return this.getDto(id);
+  }
+
+  update(id: number, input: unknown): AdminProjectDto {
+    const body = parse(projectPatchBody, input);
+    const now = this.ctx.clock.now();
+    this.db.transaction((tx) => {
+      const before = tx.select().from(projects).where(eq(projects.id, id)).get();
+      if (!before) throw notFound();
+      if (body.publicSlug !== undefined) assertSlugFree(tx, body.publicSlug, id);
+      const archiving = body.stage === 'archived' && before.stage !== 'archived';
+      // Leaving Archived resumes monitoring automatically (ROADMAP §8.7).
+      const unarchiving =
+        body.stage !== undefined && body.stage !== 'archived' && before.stage === 'archived';
+      const after = tx
+        .update(projects)
+        .set({
+          ...(body.nameOverride !== undefined ? { nameOverride: body.nameOverride } : {}),
+          ...(body.descriptionOverride !== undefined
+            ? { descriptionOverride: body.descriptionOverride }
+            : {}),
+          ...(body.appUrl !== undefined ? { appUrl: body.appUrl } : {}),
+          ...(body.publicSlug !== undefined ? { publicSlug: body.publicSlug } : {}),
+          ...(body.stage !== undefined ? { stage: body.stage } : {}),
+          ...(body.sortOrder !== undefined ? { sortOrder: body.sortOrder } : {}),
+          ...body.monitoring,
+          ...(archiving ? { monitoringEnabled: false } : {}),
+          ...(unarchiving ? { monitoringEnabled: true } : {}),
+          updatedAt: now,
+        })
+        .where(eq(projects.id, id))
+        .returning()
+        .get();
+      if (!after.appUrl && !after.nameOverride) {
+        const gh = tx
+          .select({ id: githubRepos.projectId })
+          .from(githubRepos)
+          .where(eq(githubRepos.projectId, id))
+          .get();
+        if (!gh)
+          throw badRequest('Provide a name, an app URL or a GitHub repository.', {
+            nameOverride: 'Required.',
+          });
+      }
+      if (before.appUrl !== after.appUrl) this.ctx.monitor.onUrlChanged(tx, after, before.appUrl, now);
+      if (archiving && after.appUrl) this.ctx.monitor.pauseInTx(tx, id, now, 'archived');
+      if (unarchiving && after.appUrl) this.ctx.monitor.resumeInTx(tx, id, now);
+    });
+    return this.getDto(id);
+  }
+
+  delete(id: number) {
+    const res = this.db.delete(projects).where(eq(projects.id, id)).run();
+    if (res.changes === 0) throw notFound();
+  }
+
+  setTechnologies(id: number, input: unknown): AdminProjectDto {
+    const body = parse(projectTechnologiesBody, input);
+    this.db.transaction((tx) => {
+      const p = tx.select({ id: projects.id }).from(projects).where(eq(projects.id, id)).get();
+      if (!p) throw notFound();
+      writeTechnologies(tx, id, body.technologyIds);
+      tx.update(projects).set({ updatedAt: this.ctx.clock.now() }).where(eq(projects.id, id)).run();
+    });
+    return this.getDto(id);
+  }
+
+  setGithub(id: number, input: unknown): AdminProjectDto {
+    const body = parse(projectGithubBody, input);
+    this.db.transaction((tx) => {
+      const p = tx.select({ id: projects.id }).from(projects).where(eq(projects.id, id)).get();
+      if (!p) throw notFound();
+      assertRepoFree(tx, body.owner, body.repo, id);
+      const existing = tx.select().from(githubRepos).where(eq(githubRepos.projectId, id)).get();
+      const sameRepo = existing && existing.owner === body.owner && existing.repo === body.repo;
+      const values = {
+        owner: body.owner,
+        repo: body.repo,
+        branchOverride: body.branchOverride,
+        // Keep fetched data only when the same repository is re-saved (e.g. branch change).
+        ...(sameRepo ? { commitEtag: null } : emptyGithubFields()),
+      };
+      if (existing) tx.update(githubRepos).set(values).where(eq(githubRepos.projectId, id)).run();
+      else
+        tx.insert(githubRepos)
+          .values({ projectId: id, ...emptyGithubFields(), ...values })
+          .run();
+      tx.update(projects).set({ updatedAt: this.ctx.clock.now() }).where(eq(projects.id, id)).run();
+    });
+    return this.getDto(id);
+  }
+
+  unlinkGithub(id: number): AdminProjectDto {
+    this.db.transaction((tx) => {
+      const p = tx.select().from(projects).where(eq(projects.id, id)).get();
+      if (!p) throw notFound();
+      if (!p.appUrl && !p.nameOverride) {
+        throw new AppError(
+          409,
+          'conflict',
+          'Set a name or an app URL before unlinking the repository, or delete the project.',
+        );
+      }
+      tx.delete(githubRepos).where(eq(githubRepos.projectId, id)).run();
+      tx.update(projects).set({ updatedAt: this.ctx.clock.now() }).where(eq(projects.id, id)).run();
+    });
+    return this.getDto(id);
+  }
+}
