@@ -1,3 +1,4 @@
+import { GITHUB_ERROR_KIND_LABELS } from '@shared/constants';
 import { formatDuration, formatMs } from '@shared/format';
 import { CircleCheck, CircleMinus, CircleX } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
@@ -8,7 +9,7 @@ import { Skeleton } from '@/components/ui/misc';
 import { Table, TBody, Td, THead, Th, Tr } from '@/components/ui/table';
 import { errorMessage } from '@/lib/api';
 import { formatAbsolute } from '@/lib/relative-time';
-import { useSystem } from './hooks';
+import { useGithubStatus, useSystem } from './hooks';
 
 const bytes = (n: number) =>
   n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`;
@@ -29,6 +30,7 @@ function Flag({ on, label }: { on: boolean; label: string }) {
 
 export function SystemPage() {
   const sys = useSystem();
+  const github = useGithubStatus();
   useEffect(() => {
     document.title = 'System — Project Monitor';
   }, []);
@@ -63,6 +65,49 @@ export function SystemPage() {
             </ul>
           </CardContent>
         </Card>
+        {s.githubConfigured ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>GitHub token</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3 text-sm">
+              {github.isPending ? (
+                <Skeleton className="h-16" />
+              ) : github.isError ? (
+                <p className="text-danger">{errorMessage(github.error)}</p>
+              ) : (
+                <>
+                  <Row
+                    label="Status"
+                    value={
+                      github.data.valid ? (
+                        <span className="inline-flex items-center gap-1 text-success">
+                          <CircleCheck className="size-3.5" aria-hidden /> valid
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-danger">
+                          <CircleX className="size-3.5" aria-hidden />{' '}
+                          {github.data.error ? GITHUB_ERROR_KIND_LABELS[github.data.error] : 'invalid'}
+                        </span>
+                      )
+                    }
+                  />
+                  <Row label="Login" value={github.data.login ?? '—'} />
+                  <Row
+                    label="Expires"
+                    value={
+                      github.data.tokenExpiresAt ? formatAbsolute(github.data.tokenExpiresAt) : 'unknown'
+                    }
+                  />
+                  <Row
+                    label="Rate limit remaining"
+                    value={github.data.rateLimit.remaining?.toLocaleString('en') ?? '—'}
+                  />
+                </>
+              )}
+            </CardContent>
+          </Card>
+        ) : null}
         <Card>
           <CardHeader>
             <CardTitle>Database</CardTitle>

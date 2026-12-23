@@ -60,6 +60,7 @@ export async function createHarness(
     clock,
     mailer,
     async close() {
+      await ctx.github.idle();
       await app.close();
       close();
     },

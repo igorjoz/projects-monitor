@@ -66,7 +66,7 @@ const overview: OverviewDto = {
   activeIncidents: [],
   recentCommits: [],
   monitor: { lastTickAt: NOW, jobsEnabled: true },
-  github: { configured: false },
+  github: { configured: true, tokenExpiresAt: NOW + 5 * 86_400_000 - 3_600_000, lastAuthErrorAt: null },
   smtp: { configured: true },
 };
 
@@ -104,10 +104,56 @@ const rt: ResponseSeriesDto = {
   ],
 };
 
+const githubProject: AdminProjectDto = {
+  ...project,
+  id: 2,
+  publicSlug: 'globemory',
+  displayName: 'globemory-web-app',
+  nameOverride: null,
+  descriptionOverride: 'My own description',
+  github: {
+    owner: 'igorjoz',
+    repo: 'globemory-web-app',
+    branchOverride: null,
+    name: 'globemory-web-app',
+    description: 'Travel journal',
+    htmlUrl: 'https://github.com/igorjoz/globemory-web-app',
+    isPrivate: true,
+    defaultBranch: 'main',
+    trackedBranch: 'main',
+    lastCommit: {
+      sha: 'a1b2c3d4e5f6',
+      at: NOW - 2 * 3_600_000,
+      message: 'Fix offline sync race',
+      author: 'igorjoz',
+      url: 'https://github.com/igorjoz/globemory-web-app/commit/a1b2c3d',
+    },
+    syncStatus: 'error',
+    syncErrorKind: 'rate_limited',
+    lastSyncAttemptAt: NOW - 60_000,
+    lastSyncSuccessAt: NOW - 3 * 3_600_000,
+  },
+};
+
 const ROUTES: [RegExp, unknown][] = [
+  [/\/api\/admin\/projects\/2$/, githubProject],
+  [
+    /\/api\/admin\/github\/status$/,
+    {
+      configured: true,
+      valid: true,
+      login: 'igorjoz',
+      error: null,
+      tokenExpiresAt: null,
+      rateLimit: { remaining: 4999, resetAt: null },
+      lastAuthErrorAt: null,
+    },
+  ],
   [/\/api\/admin\/overview$/, overview],
-  [/\/api\/admin\/projects\?/, { items: [project] }],
+  [/\/api\/admin\/projects\?/, { items: [project, githubProject] }],
   [/\/api\/admin\/projects\/1$/, project],
+  [/\/uptime\?range=7d/, { ...uptime, range: '7d', percent: 0.99 }],
+  [/\/uptime\?range=30d/, { ...uptime, range: '30d', percent: 0.98 }],
   [/\/uptime\?/, uptime],
   [/\/response-times\?/, rt],
   [/\/checks\?/, { items: [], nextCursor: null }],
@@ -160,14 +206,46 @@ describe('admin pages render with API data', () => {
     renderAt('/admin', '/admin', <DashboardPage />);
     expect(await screen.findByText('Example App')).toBeInTheDocument();
     expect(screen.getAllByText('Down').length).toBeGreaterThan(0);
-    expect(screen.getByText('98.71%')).toBeInTheDocument();
+    expect(screen.getAllByText('98.71%').length).toBeGreaterThan(0);
+    expect(await screen.findByText(/The GitHub token expires in 5 days/)).toBeInTheDocument();
+    expect(screen.getByText('2 hours ago')).toBeInTheDocument();
+    expect(screen.getByText(/GitHub sync failed · rate limited/)).toBeInTheDocument();
+  });
+
+  it('project details: GitHub panel with last commit and stale notice', async () => {
+    renderAt('/admin/projects/2', '/admin/projects/:id', <ProjectDetailsPage />);
+    expect(await screen.findByRole('heading', { name: 'globemory-web-app' })).toBeInTheDocument();
+    expect(screen.getByText('“Fix offline sync race”')).toBeInTheDocument();
+    expect(screen.getByText('a1b2c3d')).toBeInTheDocument();
+    expect(screen.getByText(/Last sync failed: rate limited/)).toBeInTheDocument();
+    expect(screen.getByText(/GitHub data last updated/)).toBeInTheDocument();
+    expect(screen.queryByText(/deployed/i)).not.toBeInTheDocument();
+  });
+
+  it('project editor shows fetched values with a reset action', async () => {
+    renderAt('/admin/projects/2/edit', '/admin/projects/:id/edit', <ProjectEditorPage />);
+    expect(await screen.findByText('Using GitHub name')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('globemory-web-app')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset to GitHub value' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Default branch (main)')).toBeInTheDocument();
+    // Once the token status loads, the repository field becomes the searchable picker.
+    expect(await screen.findByRole('button', { name: 'Repository' })).toHaveTextContent(
+      'igorjoz/globemory-web-app',
+    );
   });
 
   it('project details', async () => {
     renderAt('/admin/projects/1', '/admin/projects/:id', <ProjectDetailsPage />);
     expect(await screen.findByRole('heading', { name: 'Example App' })).toBeInTheDocument();
     expect(await screen.findByText('95.00%')).toBeInTheDocument();
+    // The other ranges are compared next to the headline figure.
+    expect(await screen.findByText(/99\.00%/)).toBeInTheDocument();
+    expect(await screen.findByText(/98\.00%/)).toBeInTheDocument();
     expect(await screen.findByText('No incidents recorded.')).toBeInTheDocument();
+    // Pause and Delete live in the ⋯ menu; Edit stays a button.
+    expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pause/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Edit/ })).toBeInTheDocument();
   });
 
   it('project editor (edit)', async () => {

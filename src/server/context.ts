@@ -7,6 +7,7 @@ import { JobRunner } from './jobs/runner.js';
 import type { Resolver } from './lib/safe-fetch.js';
 import { type Clock, systemClock } from './lib/time.js';
 import { createLogger, type Logger } from './logger.js';
+import { GithubService } from './modules/github/sync.js';
 import type { performCheck } from './modules/monitoring/checker.js';
 import { MonitorService } from './modules/monitoring/service.js';
 import { createSmtpMailer, type Mailer } from './modules/notifications/mailer.js';
@@ -26,6 +27,7 @@ export interface AppContext {
   mailer: Mailer | null;
   outbox: Outbox;
   monitor: MonitorService;
+  github: GithubService;
   resolver?: Resolver;
 }
 
@@ -36,6 +38,10 @@ export interface ContextOptions {
   mailer?: Mailer | null;
   resolver?: Resolver;
   check?: typeof performCheck;
+  /** Octokit `request.fetch` override (tests serve GitHub fixtures through it). */
+  githubFetch?: typeof fetch;
+  /** Delay between projects in the scheduled GitHub run (default 250 ms). */
+  githubDelayMs?: number;
   /** Overrides config.dbPath, e.g. ':memory:'. */
   dbFile?: string;
 }
@@ -67,6 +73,14 @@ export function createContext(config: Config, opts: ContextOptions = {}): { ctx:
       smtpConfigured: Boolean(mailer),
       resolver: opts.resolver,
       check: opts.check,
+    }),
+    github: new GithubService({
+      db: handle.db,
+      clock,
+      log,
+      token: config.github.token,
+      fetch: opts.githubFetch,
+      delayMs: opts.githubDelayMs,
     }),
     resolver: opts.resolver,
   };

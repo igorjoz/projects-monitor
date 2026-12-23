@@ -3,6 +3,7 @@ import type { OverviewDto } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
+  ChevronRight,
   CircleAlert,
   Cpu,
   LayoutDashboard,
@@ -13,7 +14,7 @@ import {
   User,
 } from 'lucide-react';
 import { useEffect } from 'react';
-import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,16 +26,18 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/menu';
 import { Wordmark } from '@/components/wordmark';
+import { useProject } from '@/features/admin/hooks';
 import { useLogout, useSession } from '@/features/auth/use-session';
 import { api, setUnauthenticatedHandler } from '@/lib/api';
 import { ADMIN_POLL_MS, qk } from '@/lib/query';
 import { cn } from '@/lib/utils';
 
+// `also`: extra path prefixes that keep the item highlighted (project pages live under Dashboard).
 const NAV = [
-  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/admin/incidents', label: 'Incidents', icon: CircleAlert, end: false },
-  { to: '/admin/technologies', label: 'Technologies', icon: Shapes, end: false },
-  { to: '/admin/system', label: 'System', icon: Cpu, end: false },
+  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true, also: ['/admin/projects'] },
+  { to: '/admin/incidents', label: 'Incidents', icon: CircleAlert, end: false, also: [] },
+  { to: '/admin/technologies', label: 'Technologies', icon: Shapes, end: false, also: [] },
+  { to: '/admin/system', label: 'System', icon: Cpu, end: false, also: [] },
 ];
 
 export function AdminLayout() {
@@ -68,7 +71,7 @@ export function AdminLayout() {
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-border border-r bg-surface-sunken px-3 py-5 lg:flex">
         <div className="px-2">
-          <Wordmark to="/admin" sub="Project Monitor" />
+          <Wordmark to="/admin" sub="Project Monitor" mark />
         </div>
         <nav className="mt-8 grid gap-0.5" aria-label="Admin">
           {NAV.map((n) => (
@@ -82,8 +85,9 @@ export function AdminLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-border border-b bg-background/95 px-4 backdrop-blur-sm sm:px-6">
           <div className="lg:hidden">
-            <Wordmark to="/admin" sub="Project Monitor" />
+            <Wordmark to="/admin" sub="Project Monitor" mark />
           </div>
+          <Breadcrumbs />
           <div className="flex-1" />
           <Button size="sm" onClick={() => navigate('/admin/projects/new')}>
             <Plus /> New project
@@ -125,24 +129,79 @@ export function AdminLayout() {
   );
 }
 
-function NavItem({ to, label, icon: Icon, end, compact }: (typeof NAV)[number] & { compact?: boolean }) {
+function NavItem({
+  to,
+  label,
+  icon: Icon,
+  end,
+  also,
+  compact,
+}: (typeof NAV)[number] & { compact?: boolean }) {
+  const { pathname } = useLocation();
+  const parentActive = also.some((prefix) => pathname.startsWith(prefix));
   return (
     <NavLink
       to={to}
       end={end}
-      className={({ isActive }) =>
-        cn(
+      className={({ isActive: exact }) => {
+        const isActive = exact || parentActive;
+        return cn(
           'flex h-9 items-center gap-2.5 rounded-md px-2.5 font-medium text-sm transition-colors duration-150',
           compact && 'h-8 shrink-0',
           isActive
             ? 'bg-surface-raised text-foreground'
             : 'text-muted hover:bg-surface hover:text-foreground',
-        )
-      }
+        );
+      }}
     >
       <Icon className="size-4" aria-hidden />
       {label}
     </NavLink>
+  );
+}
+
+/**
+ * Top-bar breadcrumbs (sm+) for pages below Dashboard. Top-level sections have their own heading
+ * and get no trail. Project names come from the shared project query cache.
+ */
+function Breadcrumbs() {
+  const { pathname } = useLocation();
+  const match = useMatch('/admin/projects/:id/*');
+  const rawId = match?.params.id;
+  const id = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null;
+  const project = useProject(id ?? 0, id !== null);
+
+  const crumbs: { label: string; to?: string }[] = [{ label: 'Dashboard', to: '/admin' }];
+  if (rawId === 'new') crumbs.push({ label: 'New project' });
+  else if (id !== null) {
+    const name = project.data?.displayName ?? '…';
+    if (pathname.endsWith('/edit'))
+      crumbs.push({ label: name, to: `/admin/projects/${id}` }, { label: 'Edit' });
+    else crumbs.push({ label: name });
+  }
+  if (crumbs.length < 2) return null;
+  return (
+    <nav aria-label="Breadcrumb" className="hidden min-w-0 sm:block">
+      <ol className="flex min-w-0 items-center gap-1.5 text-sm">
+        {crumbs.map((c, i) => {
+          const last = i === crumbs.length - 1;
+          return (
+            <li key={c.to ?? c.label} className="flex min-w-0 items-center gap-1.5">
+              {i > 0 ? <ChevronRight className="size-3.5 shrink-0 text-subtle" aria-hidden /> : null}
+              {c.to && !last ? (
+                <Link to={c.to} className="truncate text-muted hover:text-foreground">
+                  {c.label}
+                </Link>
+              ) : (
+                <span aria-current="page" className="truncate font-medium text-foreground">
+                  {c.label}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 

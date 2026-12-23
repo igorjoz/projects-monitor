@@ -27,6 +27,8 @@ export const qk = {
   technologies: ['admin', 'technologies'] as const,
   iconSearch: (q: string) => ['admin', 'icon-search', q] as const,
   system: ['admin', 'system'] as const,
+  githubStatus: ['admin', 'github', 'status'] as const,
+  githubRepos: ['admin', 'github', 'repos'] as const,
 };
 
 /** Admin data refreshes every 30 s (ROADMAP §14.2). */

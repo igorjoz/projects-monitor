@@ -27,3 +27,7 @@ export function setKv(db: Db, key: string, value: string | number, now: number) 
     .onConflictDoUpdate({ target: appKv.key, set: { value: String(value), updatedAt: now } })
     .run();
 }
+
+export function deleteKv(db: Db, key: string) {
+  db.delete(appKv).where(eq(appKv.key, key)).run();
+}

@@ -33,6 +33,7 @@
   --chart-grid: #e6e9f2;
   --chart-axis: #7a829c;
   --chart-threshold: #b45309;
+  --chart-area: rgba(79, 70, 229, 0.06);
   --shadow-float: 0 8px 24px -8px rgba(15, 20, 38, 0.12);
 }
 
@@ -64,6 +65,7 @@
   --chart-grid: #202842;
   --chart-axis: #6b7494;
   --chart-threshold: #fbbf24;
+  --chart-area: rgba(129, 140, 248, 0.07);
   --shadow-float: 0 8px 24px -8px rgba(0, 0, 0, 0.45);
 }
 
@@ -95,6 +97,7 @@
   --color-chart-grid: var(--chart-grid);
   --color-chart-axis: var(--chart-axis);
   --color-chart-threshold: var(--chart-threshold);
+  --color-chart-area: var(--chart-area);
 
   /* shadcn/ui aliases (DESIGN §3.4) */
   --color-card: var(--surface);
@@ -156,8 +159,39 @@
 @utility hatch {
   background-image: repeating-linear-gradient(
     45deg,
-    color-mix(in srgb, var(--subtle) 35%, transparent) 0 2px,
-    transparent 2px 5px
+    color-mix(in srgb, var(--subtle) 22%, transparent) 0 1.5px,
+    transparent 1.5px 6px
+  );
+}
+
+/* Status wash behind the project details header (DESIGN §1 rule 6, §10.4): one radial gradient,
+   status color at 6% opacity, fading out towards the bottom-right. */
+@utility status-wash-success {
+  background-image: radial-gradient(
+    ellipse 70% 120% at 0% 0%,
+    color-mix(in srgb, var(--success) 6%, transparent),
+    transparent 70%
+  );
+}
+@utility status-wash-warning {
+  background-image: radial-gradient(
+    ellipse 70% 120% at 0% 0%,
+    color-mix(in srgb, var(--warning) 6%, transparent),
+    transparent 70%
+  );
+}
+@utility status-wash-danger {
+  background-image: radial-gradient(
+    ellipse 70% 120% at 0% 0%,
+    color-mix(in srgb, var(--danger) 6%, transparent),
+    transparent 70%
+  );
+}
+@utility status-wash-info {
+  background-image: radial-gradient(
+    ellipse 70% 120% at 0% 0%,
+    color-mix(in srgb, var(--info) 6%, transparent),
+    transparent 70%
   );
 }
 

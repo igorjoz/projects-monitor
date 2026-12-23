@@ -56,7 +56,11 @@ export async function adminSystemRoutes(app: FastifyInstance, ctx: AppContext) {
         lastTickAt: ctx.monitor.lastTickAt ?? getKvNumber(ctx.db, KV.lastTickAt),
         jobsEnabled: ctx.config.jobsEnabled,
       },
-      github: { configured: Boolean(ctx.config.github.token) },
+      github: {
+        configured: ctx.github.configured,
+        tokenExpiresAt: ctx.github.configured ? getKvNumber(ctx.db, KV.githubTokenExpiresAt) : null,
+        lastAuthErrorAt: ctx.github.configured ? getKvNumber(ctx.db, KV.githubLastAuthErrorAt) : null,
+      },
       smtp: { configured: Boolean(ctx.mailer) },
     };
   });

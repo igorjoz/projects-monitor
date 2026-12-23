@@ -194,6 +194,7 @@ export class ProjectsService {
       if (project.appUrl) this.ctx.monitor.insertState(tx, project, now);
       return project.id;
     });
+    if (body.github) this.ctx.github.trigger(id);
     return this.getDto(id);
   }
 
@@ -283,6 +284,7 @@ export class ProjectsService {
           .run();
       tx.update(projects).set({ updatedAt: this.ctx.clock.now() }).where(eq(projects.id, id)).run();
     });
+    this.ctx.github.trigger(id);
     return this.getDto(id);
   }
 

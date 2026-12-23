@@ -1,9 +1,10 @@
 import { MONITOR_DEFAULTS, MONITOR_LIMITS, STAGE_LABELS, STAGES, type Stage } from '@shared/constants';
-import type { AdminProjectDto } from '@shared/types';
+import type { AdminProjectDto, GithubRepoOptionDto } from '@shared/types';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
+import { RelativeTime } from '@/components/relative-time';
 import { ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,7 +13,9 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/misc';
 import { Select } from '@/components/ui/select';
 import { ApiError, api, errorMessage } from '@/lib/api';
+import { GithubSyncNotice, RepoLabel } from './github';
 import { useInvalidateProject, useProject } from './hooks';
+import { RepoPicker } from './repo-picker';
 import { TechPicker } from './tech-picker';
 
 interface FormState {
@@ -90,7 +93,14 @@ function Editor({ initial }: { initial: AdminProjectDto | null }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [picked, setPicked] = useState<GithubRepoOptionDto | null>(null);
   const isNew = initial === null;
+  const gh = initial?.github ?? null;
+  // Fetched values apply only while the saved repository is still the one in the form.
+  const sameRepo = gh !== null && form.repo.trim() === `${gh.owner}/${gh.repo}`;
+  const ghName = sameRepo ? gh.name : null;
+  const ghDescription = sameRepo ? gh.description : null;
+  const defaultBranch = picked?.defaultBranch ?? (sameRepo ? gh.defaultBranch : null);
 
   useEffect(() => {
     document.title = `${isNew ? 'New project' : `Edit ${initial.displayName}`} — Project Monitor`;
@@ -173,17 +183,44 @@ function Editor({ initial }: { initial: AdminProjectDto | null }) {
           id="name"
           label="Name"
           error={errors.nameOverride}
-          hint={!isNew && initial.github ? 'Leave empty to use the repository name.' : undefined}
+          hint={
+            <FetchedHint
+              kind="name"
+              fetched={ghName}
+              overridden={form.name.trim() !== ''}
+              onReset={() => set('name', '')}
+              fallback={form.repo.trim() ? 'Leave empty to use the repository name.' : undefined}
+            />
+          }
         >
-          <Input id="name" value={form.name} onChange={(e) => set('name', e.target.value)} maxLength={120} />
+          <Input
+            id="name"
+            value={form.name}
+            onChange={(e) => set('name', e.target.value)}
+            maxLength={120}
+            placeholder={ghName ?? undefined}
+          />
         </Field>
-        <Field id="description" label="Description" error={errors.descriptionOverride}>
+        <Field
+          id="description"
+          label="Description"
+          error={errors.descriptionOverride}
+          hint={
+            <FetchedHint
+              kind="description"
+              fetched={ghDescription}
+              overridden={form.description.trim() !== ''}
+              onReset={() => set('description', '')}
+            />
+          }
+        >
           <Textarea
             id="description"
             rows={3}
             value={form.description}
             onChange={(e) => set('description', e.target.value)}
             maxLength={1000}
+            placeholder={ghDescription ?? undefined}
           />
         </Field>
         <Field
@@ -214,33 +251,56 @@ function Editor({ initial }: { initial: AdminProjectDto | null }) {
 
       <Section title="GitHub repository" description="Optional. Used for the last-commit info.">
         <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-          <Field
-            id="repo"
-            label="Repository"
-            error={errors['github.repo'] ?? errors.github}
-            hint="owner/repo or a GitHub URL"
-          >
-            <Input
+          <div className="grid gap-1.5">
+            <Label htmlFor="repo">Repository</Label>
+            <RepoPicker
               id="repo"
               value={form.repo}
-              onChange={(e) => set('repo', e.target.value)}
-              placeholder="igorjoz/my-app"
+              onChange={(v, r) => {
+                set('repo', v);
+                setPicked(r ?? null);
+              }}
+              invalid={Boolean(errors['github.repo'] ?? errors.github)}
             />
-          </Field>
+            {(errors['github.repo'] ?? errors.github) ? (
+              <p className="text-danger text-xs">{errors['github.repo'] ?? errors.github}</p>
+            ) : null}
+          </div>
           <Field
             id="branch"
             label="Branch"
             error={errors['github.branchOverride']}
-            hint="Default branch if empty"
+            hint="Leave empty to track the default branch."
           >
             <Input
               id="branch"
               value={form.branch}
               onChange={(e) => set('branch', e.target.value)}
               disabled={!form.repo.trim()}
+              placeholder={`Default branch (${defaultBranch ?? 'main'})`}
             />
           </Field>
         </div>
+        {gh && sameRepo ? (
+          <div className="grid gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted text-xs">
+              <RepoLabel github={gh} />
+              <span>
+                {gh.lastSyncSuccessAt ? (
+                  <>
+                    Synced <RelativeTime t={gh.lastSyncSuccessAt} />
+                  </>
+                ) : gh.syncStatus === 'never' ? (
+                  'Not synced yet'
+                ) : null}
+                {gh.trackedBranch ? ` · tracking ${gh.trackedBranch}` : ''}
+              </span>
+            </div>
+            <GithubSyncNotice github={gh} />
+          </div>
+        ) : !isNew && form.repo.trim() ? (
+          <p className="text-muted text-xs">The repository is synced after you save.</p>
+        ) : null}
       </Section>
 
       <Section title="Stage">
@@ -344,7 +404,7 @@ function Field({
 }: {
   id: string;
   label: string;
-  hint?: string;
+  hint?: ReactNode;
   error?: string;
   children: ReactNode;
 }) {
@@ -357,9 +417,38 @@ function Field({
           {error}
         </p>
       ) : hint ? (
-        <p className="text-muted text-xs">{hint}</p>
+        <div className="text-muted text-xs">{hint}</div>
       ) : null}
     </div>
+  );
+}
+
+/** "Using GitHub name" or "GitHub: globemory-web-app · Reset to GitHub value" (DESIGN §10.5). */
+function FetchedHint({
+  kind,
+  fetched,
+  overridden,
+  onReset,
+  fallback,
+}: {
+  kind: 'name' | 'description';
+  fetched: string | null;
+  overridden: boolean;
+  onReset(): void;
+  fallback?: string;
+}) {
+  if (!fetched) return fallback ? fallback : null;
+  if (!overridden) return <>Using GitHub {kind}</>;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <span className="min-w-0 truncate">
+        GitHub: <span className="font-mono">{fetched}</span>
+      </span>
+      ·
+      <button type="button" onClick={onReset} className="text-primary hover:underline">
+        Reset to GitHub value
+      </button>
+    </span>
   );
 }
 

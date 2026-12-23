@@ -1,4 +1,4 @@
-import type { MonitorStatus } from '@shared/constants';
+import { GITHUB_TOKEN_WARN_MS, type MonitorStatus } from '@shared/constants';
 import { formatDuration } from '@shared/format';
 import {
   CircleAlert,
@@ -72,6 +72,7 @@ export function DashboardPage() {
           be out of date.
         </StaleNotice>
       ) : null}
+      {o ? <GithubTokenBanner github={o.github} now={now} /> : null}
       {o && !o.smtp.configured ? (
         <StaleNotice>
           SMTP isn't configured, so you won't get email alerts. Set the SMTP_* variables.
@@ -209,4 +210,35 @@ export function DashboardPage() {
       </section>
     </div>
   );
+}
+
+/** GitHub token problems (ROADMAP §10.1): an error when rejected or expired, a warning 14 days ahead. */
+function GithubTokenBanner({
+  github: g,
+  now,
+}: {
+  github: { configured: boolean; tokenExpiresAt: number | null; lastAuthErrorAt: number | null };
+  now: number;
+}) {
+  if (!g.configured) return null;
+  if (g.lastAuthErrorAt !== null || (g.tokenExpiresAt !== null && g.tokenExpiresAt <= now)) {
+    return (
+      <StaleNotice tone="danger">
+        {g.tokenExpiresAt !== null && g.tokenExpiresAt <= now
+          ? 'The GitHub token has expired.'
+          : 'GitHub rejected the token.'}{' '}
+        GitHub data isn't updating. Create a new token and update GITHUB_TOKEN.
+      </StaleNotice>
+    );
+  }
+  if (g.tokenExpiresAt !== null && g.tokenExpiresAt - now <= GITHUB_TOKEN_WARN_MS) {
+    const days = Math.max(1, Math.ceil((g.tokenExpiresAt - now) / 86_400_000));
+    return (
+      <StaleNotice>
+        The GitHub token expires in {days} day{days === 1 ? '' : 's'}. Create a new one and update
+        GITHUB_TOKEN.
+      </StaleNotice>
+    );
+  }
+  return null;
 }

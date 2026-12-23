@@ -35,6 +35,7 @@ async function main() {
     log.info({ signal }, 'shutting down');
     stopWatchdog();
     await ctx.jobs.stop(10_000);
+    await Promise.race([ctx.github.idle(), new Promise((r) => setTimeout(r, 5_000))]);
     await app.close();
     close();
     process.exit(0);

@@ -106,6 +106,20 @@ export const GITHUB_ERROR_KINDS = [
 ] as const;
 export type GithubErrorKind = (typeof GITHUB_ERROR_KINDS)[number];
 
+/** Short labels for GitHub sync errors, e.g. "Last sync failed: rate limited". */
+export const GITHUB_ERROR_KIND_LABELS: Record<GithubErrorKind, string> = {
+  auth: 'token invalid or expired',
+  not_found: 'repository not found or no access',
+  empty: 'no commits yet',
+  branch_missing: 'branch not found',
+  rate_limited: 'rate limited',
+  network: "GitHub couldn't be reached",
+  unknown: 'unknown error',
+};
+
+/** Warn about the GitHub token this long before it expires (ROADMAP §10.1). */
+export const GITHUB_TOKEN_WARN_MS = 14 * 24 * 3_600_000;
+
 /** Per-field public visibility flags (column names on `projects`). */
 export const VISIBILITY_FIELDS = [
   'showLogo',

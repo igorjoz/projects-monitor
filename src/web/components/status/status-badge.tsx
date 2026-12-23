@@ -28,10 +28,13 @@ const STYLES: Record<MonitorStatus, { icon: LucideIcon; badge: string; dot: stri
 export function StatusBadge({
   status,
   verifying,
+  dot,
   className,
 }: {
   status: MonitorStatus;
   verifying?: boolean;
+  /** Leading live dot (details header). It pulses only when `down`. */
+  dot?: boolean;
   className?: string;
 }) {
   const s = STYLES[status];
@@ -39,6 +42,7 @@ export function StatusBadge({
   const label = MONITOR_STATUS_LABELS[status];
   return (
     <Badge className={cn(s.badge, className)}>
+      {dot ? <StatusDot status={status} className="size-1.5" /> : null}
       <Icon aria-hidden />
       <span>{label}</span>
       {verifying && status !== 'down' ? <span className="text-muted">· verifying</span> : null}

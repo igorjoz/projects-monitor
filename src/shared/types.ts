@@ -197,8 +197,33 @@ export interface OverviewDto {
     message: string;
   }[];
   monitor: { lastTickAt: number | null; jobsEnabled: boolean };
-  github: { configured: boolean };
+  github: {
+    configured: boolean;
+    tokenExpiresAt: number | null;
+    lastAuthErrorAt: number | null;
+  };
   smtp: { configured: boolean };
+}
+
+export interface GithubStatusDto {
+  configured: boolean;
+  /** The token authenticated successfully on the last (cached) `GET /user`. */
+  valid: boolean;
+  login: string | null;
+  /** Why `valid` is false, when known. */
+  error: GithubErrorKind | null;
+  tokenExpiresAt: number | null;
+  rateLimit: { remaining: number | null; resetAt: number | null };
+  lastAuthErrorAt: number | null;
+}
+
+export interface GithubRepoOptionDto {
+  owner: string;
+  repo: string;
+  isPrivate: boolean;
+  defaultBranch: string;
+  description: string | null;
+  pushedAt: number | null;
 }
 
 export interface JobStatusDto {

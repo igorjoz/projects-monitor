@@ -10,6 +10,8 @@ export const buttonVariants = cva(
       variant: {
         primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
         secondary: 'border border-border-strong bg-surface-raised text-foreground hover:border-subtle',
+        /** The page's main action when the global primary button is already on screen (DESIGN §7.11). */
+        accent: 'border border-primary/40 bg-primary-subtle text-primary hover:border-primary/70',
         ghost: 'text-foreground hover:bg-surface-raised',
         destructive: 'bg-danger-subtle text-danger hover:bg-danger/20',
         link: 'h-auto p-0 text-primary underline-offset-4 hover:underline',

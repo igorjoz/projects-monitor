@@ -45,7 +45,7 @@ The interface should feel like a **crafted developer product**. It must not look
 4. **One accent.** Indigo (`primary`) is used for interaction and focus, and sparingly for emphasis. Status colors are only for status.
 5. **Status is never color alone.** Every status has an icon, a label and a color (§7.1).
 6. **Avoid** heavy gradients, neon glows, glassmorphism/backdrop blur, decorative or looping animation, emoji in the UI, and drop-shadowed cards.
-   - One gradient is allowed: a very subtle radial wash behind the public hero (§10.1). It is optional, and at most 6% opacity.
+   - Two gradients are allowed, both radial washes at most 6% opacity: one behind the public hero (§10.1, optional), and a status-tinted one behind the Project Details header (§10.4: `success`/`warning`/`danger`/`info` for operational/degraded/down/pending, none for paused and not monitored). They are the `status-wash-*` utilities in `globals.css`.
 7. **Numbers are data.** Technical values (ms, %, SHA, dates and durations in tables) use Geist Mono with tabular figures.
 
 ---
@@ -122,10 +122,12 @@ Light-theme status colors are darker than their dark-theme counterparts so they 
 | `chart-grid` | `#202842` | `#E6E9F2` | Horizontal grid lines (max 4) |
 | `chart-axis` | `#6B7494` | `#7A829C` | Axis tick labels |
 | `chart-threshold` | `#FBBF24` | `#B45309` | Degraded threshold line, dashed |
+| `chart-area` | `rgba(129,140,248,0.07)` | `rgba(79,70,229,0.06)` | Flat fill under the average line (no gradient) |
 | `bar-up` | `success` | `success` | Uptime segments |
 | `bar-degraded` | `warning` | `warning` | |
 | `bar-down` | `danger` | `danger` | |
-| `bar-nodata` | `surface-sunken` + hatch | `surface-sunken` + hatch | No data |
+| `bar-nodata` | `surface-sunken` + hatch | `surface-sunken` + hatch | No data (a real gap while monitored). The hatch is low contrast: `subtle` at 22%, 1.5 px lines every 6 px |
+| `bar-before` | `surface-sunken` | `surface-sunken` | Not monitored yet: segments that end before the first check. Flat, no hatch |
 | `bar-paused` | `border-strong` | `border-strong` | Paused |
 | `bar-offline` | `subtle` + dotted outline | `subtle` + dotted outline | Monitor offline |
 
@@ -334,7 +336,7 @@ A 24 px chip, `radius-sm`, `surface-raised` bg, `border`. It shows a 14 px icon 
 
 - Sizes: 24, 32, 40, 48 and 72 px. Shape: `radius-md` (rounded square, not a circle). A 1 px `border` sits inside.
 - The image is rendered with `object-contain` on a `surface-raised` background with 12% padding, so that favicons never touch the edges.
-- **Initials fallback:** 1–2 letters, Geist 600, 40% of the size. The background comes from a hash of the slug into this fixed palette (dark / light): indigo `#3B3F8F`/`#E0E3FF`, teal `#1E5E5A`/`#D5F3EF`, violet `#4C3A7A`/`#ECE3FF`, slate `#334155`/`#E2E8F0`, amber `#6B4E16`/`#FDF0D5`, rose `#6E2E43`/`#FCE4EA`. Text is `#EEF2FF` on dark and `#0F1426` on light. These are the only hex values allowed outside `globals.css`.
+- **Initials fallback:** 1–2 letters, Geist 600, 40% of the size. A domain-like name (`igorjoz.com`, `www.my-app.dev`) drops its TLD and a leading `www` first, so `igorjoz.com` → `I`, not `IC`. The background comes from a hash of the slug into this fixed palette (dark / light): indigo `#3B3F8F`/`#E0E3FF`, teal `#1E5E5A`/`#D5F3EF`, violet `#4C3A7A`/`#ECE3FF`, slate `#334155`/`#E2E8F0`, amber `#6B4E16`/`#FDF0D5`, rose `#6E2E43`/`#FCE4EA`. Text is `#EEF2FF` on dark and `#0F1426` on light. These are the only hex values allowed outside `globals.css`.
 - A hidden name (public) shows a neutral `Box` glyph in `muted`, not initials.
 - `alt`: the project name, or `""` when the name is rendered right next to it (decorative).
 
@@ -348,6 +350,10 @@ A 24 px chip, `radius-sm`, `surface-raised` bg, `border`. It shows a 14 px icon 
   - `Technologies 18`
   - `Last commit 2h ago`
 - Admin examples: `Operational 8`, `Degraded 1`, `Down 1`, `Not monitored 2`. Each is clickable and filters the grid.
+- **Compact facts (Project Details "Now" row):** a 14 px `subtle` icon before the label (`Clock` Last check, `Gauge` Response, `Hash` HTTP status, `Timer` Next check).
+  - Response carries a **sparkline** on the right: the last 30 checks, 1.5 px `chart-line`, no axes, broken at failed checks, decorative (`aria-hidden`).
+  - HTTP status is an `HttpStatusBadge`: icon + code + class label + color (2xx `CircleCheck` OK `success`, 3xx `ArrowRightLeft` Redirect `info`, 4xx/5xx `CircleX` Client/Server error `danger`).
+  - Next check counts down every second ("in 42 s") with a 2 px progress track (`primary` 70%) along the card's bottom edge (`role="progressbar"`). The per-second clock runs only in this card.
 
 ### 7.7 UptimeBar
 
@@ -366,7 +372,7 @@ A 24 px chip, `radius-sm`, `surface-raised` bg, `border`. It shows a 14 px icon 
   - the bar is one focusable `role="img"` with `aria-label` "30-day uptime 99.95%, 1 outage"
   - an adjacent "View details" disclosure reveals an accessible list of segments that are not `up`
 - Header: range tabs (`24h · 7d · 30d`), the uptime % (mono, `stat`), and a coverage chip when coverage is below 90% ("Coverage 84%", `warning`).
-- Legend, under the details bar only: small swatches with labels for Operational, Degraded, Down, No data, Paused and Monitor offline.
+- Legend, under the details bar only: small swatches with labels, listing **only the states present in the bar** (Operational, Degraded, Down, No data, Paused, Monitor offline, Not monitored yet).
 
 ### 7.8 ResponseTimeChart
 
@@ -392,6 +398,7 @@ An inline banner (`warning-subtle` bg, `TriangleAlert` icon, `body-sm`).
 |---|---|
 | Primary | `primary` fill, `primary-foreground` text, `radius-md`, height 36 (sm 32, lg 44) |
 | Secondary | `surface-raised` fill, `border-strong` border |
+| Accent | `primary-subtle` fill, `primary` text, `primary` 40% border. A page's main action when the global Primary button is already on screen (e.g. "Check now") |
 | Ghost | transparent, hover `surface-raised` |
 | Destructive | `danger` text on `danger-subtle`. Confirmation goes through AlertDialog. |
 | Link | `primary` text, underline on hover. External links end in `↗` |
@@ -430,11 +437,13 @@ All charts use **Recharts**, styled with the tokens in §3.3. The look is minima
 ### 8.1 ResponseTimeChart
 
 - **Type:** an area/line chart. The average line is 1.5 px `chart-line`, with no dots except an active dot on hover. A min–max band uses `chart-band` (admin only; public shows only the average line).
-- **Threshold:** a dashed horizontal line (`chart-threshold`, 1 px, dash 4 4) at `degraded_threshold_ms`, labelled at the right edge "Degraded > 1500 ms" in `caption` (admin only).
+- **Area:** a flat `chart-area` fill under the average line (no gradient).
+- **Y scale:** from the data, `[0, max × 1.2]`, never stretched by the threshold.
+- **Threshold:** a dashed horizontal line (`chart-threshold`, 1 px, dash 4 4) at `degraded_threshold_ms`, labelled at the right edge "Degraded > 1.50 s" in `caption` (admin only). It is drawn only when the data comes close (max × 1.5 ≥ threshold). Otherwise an off-scale marker "Degraded > 1.50 s ↑" sits in the top-right corner in `chart-threshold` mono, so a fast site keeps a readable chart.
 - **Axes:**
   - X: 4–6 ticks (`HH:mm` for 24h, `EEE` for 7d, `MMM d` for 30d)
   - Y: 3–4 ticks with an `ms` suffix
-  - both in `chart-axis` `mono-sm`
+  - both in `chart-axis` `mono-sm`; the Y axis is 64 px wide so `800 ms` never wraps
   - no axis lines; grid lines are horizontal only, in `chart-grid`
 - **Gaps:** buckets without data are `null`, and the line breaks there (`connectNulls={false}`). Never interpolate across gaps.
 - **Down overlay:** buckets that contain confirmed downtime get a `danger` 8%-alpha vertical band behind the line.
@@ -446,6 +455,7 @@ All charts use **Recharts**, styled with the tokens in §3.3. The look is minima
 - **Height:** 240 px (details), 160 px (mobile).
 - **Caption** (always visible under the title, `muted`, `body-sm`): "Time until the server's first response headers, measured from our server. It doesn't include page load or rendering time."
 - Animation is off (`isAnimationActive={false}`). Data refreshes shouldn't animate.
+- **Range switch:** the previous range stays on screen at 50% opacity (150 ms fade) while the next one loads, instead of a skeleton. Same-range refreshes don't fade.
 
 ### 8.2 Number formatting in charts and stats
 
@@ -467,7 +477,7 @@ Every data region implements all four states.
 | **Loading** | shadcn Skeleton blocks shaped like the final content (card skeletons in the grid, a bar skeleton for the uptime bar). No spinners for page loads. A spinner is used only inside buttons for in-progress actions ("Checking…"). Skeletons appear after 150 ms to avoid flicker. |
 | **Empty** | Centred within the region: a 32 px Lucide icon in `subtle`, a one-line title, a one-line hint, and an optional primary action. Examples: <br>• Admin with no projects: "No projects yet", "Add a website, a GitHub repository, or both.", [New project] <br>• Public with no public projects: "Nothing to show yet", "Projects will appear here soon." <br>• Incidents: "No incidents", "Everything has been running smoothly." |
 | **Error** | Inline in the region: `danger` icon, the message "Couldn't load uptime data.", and a [Retry] button. No stack traces. Global network failure shows a top banner: "You're offline or the server is unreachable." |
-| **Stale** | `StaleNotice` (§7.10) for GitHub data older than 1 h when the last sync failed, and for monitor freshness over 90 s. |
+| **Stale** | `StaleNotice` (§7.10) whenever the last GitHub sync failed (on the details page and in the editor; cards show the one-line "GitHub sync failed · <reason>" instead), and for monitor freshness over 90 s. |
 
 ---
 
@@ -620,7 +630,11 @@ The wireframes show structure, not exact pixels. All views are responsive (§13)
 - "Check now" shows inline progress, then a toast with the result. "Sync" works the same way.
 - The **GitHub panel** shows the SHA (7 characters, mono, linked ↗), the author, the branch and "Synced 4 min ago", plus a StaleNotice on error. It never says "deployed".
 - The **Incidents list** item shows start → end (or "ongoing" with a live duration in `danger`), the duration, the cause label (§14.3) and notification icons (✉ sent, ✉✕ failed with Retry).
-- The **⋯ menu** has Pause/Resume monitoring, View public page ↗ (only if public) and Delete.
+- The **⋯ menu** has Pause/Resume monitoring, View public page ↗ (only if public, from M10) and Delete (destructive, opens the type-to-confirm AlertDialog).
+- **Actions:** "Check now" uses the `accent` button (the global "New project" is the page's only `primary`), then Edit (secondary), then the ⋯ icon button.
+- **Header:** a card (`surface`, `border`, `radius-xl`) as in the sketch above, so the status wash (§1 rule 6) has intentional edges. The StatusBadge gets a leading live dot (pulsing only when `down`).
+- **Uptime header:** the selected range's figure in `stat`, followed by the other two ranges in mono `caption` ("7d 99.98% · 30d 99.95%"). All three ranges are fetched.
+- **Navigation:** on `sm`+ the top bar shows breadcrumbs (Dashboard › Project › Edit) and the in-page "← Dashboard" link is shown only below `sm`. The sidebar keeps Dashboard highlighted on every `/admin/projects/*` page.
 
 ### 10.5 Project Editor (`/admin/projects/new`, `/:id/edit`)
 
@@ -701,7 +715,7 @@ The wireframes show structure, not exact pixels. All views are responsive (§13)
 ## 11. Motion
 
 - Durations are **150 ms** for hover and color changes and **200 ms** for popovers, dialogs and sheets. Easing is `cubic-bezier(0.2, 0, 0, 1)`.
-- Allowed: opacity/scale-in for overlays (scale 0.98 → 1), the skeleton shimmer (subtle), and the `down` dot pulse.
+- Allowed: opacity/scale-in for overlays (scale 0.98 → 1), the skeleton shimmer (subtle), the `down` dot pulse, and a 150 ms opacity fade on a chart while a new range loads (§8.1).
 - Not allowed: entrance animations on page load, parallax, animated counters, chart animations, hover lifts or translations, and looping decoration.
 - `prefers-reduced-motion: reduce` disables the pulse and shimmer and makes every transition instant.
 
@@ -801,7 +815,7 @@ The voice is short, declarative and concrete, like igorjoz.com. Use sentence cas
   - project: "{Name} — Igor Józefowicz"
   - admin: "{Page} · Monitor"
 - Meta description: "Live portfolio of Igor Józefowicz's software projects — status, stack and activity."
-- Favicon: a simple indigo glyph (SVG plus a 32 px PNG), self-hosted.
+- Favicon: a simple indigo glyph (SVG plus a 32 px PNG), self-hosted. The same pulse glyph is the `BrandMark` before the wordmark in the admin chrome, drawn with tokens (`surface-raised`, `border`, `primary`).
 
 ---
 

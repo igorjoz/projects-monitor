@@ -13,6 +13,7 @@ import { adminGuard, registerSessionHook } from './auth/plugin.js';
 import { authRoutes } from './auth/routes.js';
 import type { AppContext } from './context.js';
 import { AppError } from './lib/errors.js';
+import { adminGithubRoutes } from './modules/github/routes.js';
 import { adminIncidentRoutes } from './modules/incidents/routes.js';
 import { adminMonitoringRoutes } from './modules/monitoring/routes.js';
 import { adminProjectRoutes } from './modules/projects/routes.admin.js';
@@ -135,6 +136,7 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions = {}): Pro
       await adminProjectRoutes(admin, ctx);
       await adminMonitoringRoutes(admin, ctx);
       await adminIncidentRoutes(admin, ctx);
+      await adminGithubRoutes(admin, ctx);
       await adminTechnologyRoutes(admin, ctx);
       await adminSystemRoutes(admin, ctx);
     },

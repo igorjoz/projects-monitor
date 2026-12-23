@@ -2,7 +2,16 @@ import { ERROR_KIND_LABELS } from '@shared/constants';
 import { formatMs, formatUptime } from '@shared/format';
 import type { AdminProjectDto } from '@shared/types';
 import { hostnameOf } from '@shared/url';
-import { EllipsisVertical, Loader2, Pause, Pencil, Play, RefreshCw } from 'lucide-react';
+import {
+  EllipsisVertical,
+  ExternalLink,
+  GitBranch,
+  Loader2,
+  Pause,
+  Pencil,
+  Play,
+  RefreshCw,
+} from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { LogoAvatar } from '@/components/logo-avatar';
 import { RelativeTime } from '@/components/relative-time';
@@ -18,13 +27,18 @@ import {
   Tooltip,
 } from '@/components/ui/menu';
 import { cn } from '@/lib/utils';
-import { useCheckNow, usePauseResume } from './hooks';
+import { githubProblem } from './github';
+import { useCheckNow, usePauseResume, useSyncNow } from './hooks';
 
 export function AdminProjectCard({ project: p }: { project: AdminProjectDto }) {
   const navigate = useNavigate();
   const check = useCheckNow();
   const pauseResume = usePauseResume();
+  const sync = useSyncNow();
   const m = p.monitor;
+  const gh = p.github;
+  const lastCommit = gh?.lastCommit ?? null;
+  const ghProblem = githubProblem(gh);
   const monitored = m.status !== 'not_monitored';
   const paused = m.status === 'paused';
   const checking = check.isPending && check.variables === p.id;
@@ -65,6 +79,21 @@ export function AdminProjectCard({ project: p }: { project: AdminProjectDto }) {
                   {paused ? <Play /> : <Pause />} {paused ? 'Resume monitoring' : 'Pause monitoring'}
                 </DropdownMenuItem>
               ) : null}
+              {gh ? (
+                <DropdownMenuItem onSelect={() => sync.mutate(p.id)} disabled={sync.isPending}>
+                  <GitBranch /> Sync GitHub
+                </DropdownMenuItem>
+              ) : null}
+              {p.appUrl ? (
+                <DropdownMenuItem onSelect={() => window.open(p.appUrl!, '_blank', 'noopener,noreferrer')}>
+                  <ExternalLink /> Open app
+                </DropdownMenuItem>
+              ) : null}
+              {gh?.htmlUrl ? (
+                <DropdownMenuItem onSelect={() => window.open(gh.htmlUrl!, '_blank', 'noopener,noreferrer')}>
+                  <ExternalLink /> Open repo
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -76,7 +105,7 @@ export function AdminProjectCard({ project: p }: { project: AdminProjectDto }) {
         {!p.isPublic ? <span className="text-subtle text-xs">Private</span> : null}
       </div>
 
-      <dl className="grid grid-cols-3 gap-3 text-xs">
+      <dl className="grid grid-cols-2 gap-3 text-xs">
         <div>
           <dt className="text-muted">Uptime 7d</dt>
           <dd className="mt-0.5 font-mono text-sm tnum">
@@ -91,12 +120,30 @@ export function AdminProjectCard({ project: p }: { project: AdminProjectDto }) {
           <dt className="text-muted">Last check</dt>
           <dd className="mt-0.5 text-sm">{m.lastCheckAt ? <RelativeTime t={m.lastCheckAt} /> : '—'}</dd>
         </div>
+        <div>
+          <dt className="text-muted">Last commit</dt>
+          <dd className="mt-0.5 text-sm">
+            {lastCommit ? (
+              <RelativeTime t={lastCommit.at} />
+            ) : gh?.syncErrorKind === 'empty' ? (
+              'No commits yet'
+            ) : (
+              '—'
+            )}
+          </dd>
+        </div>
       </dl>
 
       {m.status === 'down' && m.lastFailureKind ? (
         <p className="text-danger text-xs">
           {ERROR_KIND_LABELS[m.lastFailureKind]}
           {m.lastHttpStatus ? ` · HTTP ${m.lastHttpStatus}` : ''}
+        </p>
+      ) : null}
+
+      {ghProblem ? (
+        <p className="flex items-center gap-1.5 text-warning text-xs">
+          <GitBranch className="size-3.5" aria-hidden /> {ghProblem}
         </p>
       ) : null}
 

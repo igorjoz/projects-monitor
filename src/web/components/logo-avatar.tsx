@@ -11,8 +11,19 @@ const INITIALS_PALETTE = [
   { dark: '#6E2E43', light: '#FCE4EA' },
 ];
 
+/** "igorjoz.com", "www.my-app.dev": a single token made of dot-separated labels. */
+const DOMAIN_LIKE = /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u;
+
 export function initialsOf(name: string): string {
-  const words = name
+  let source = name.trim();
+  // A domain-like name loses its TLD and a leading "www", so "igorjoz.com" → "I", not "IC".
+  if (DOMAIN_LIKE.test(source)) {
+    const labels = source.split('.');
+    labels.pop();
+    if (labels.length > 1 && labels[0]!.toLowerCase() === 'www') labels.shift();
+    source = labels.join(' ');
+  }
+  const words = source
     .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .split(/[\s-]+/)
     .filter(Boolean);

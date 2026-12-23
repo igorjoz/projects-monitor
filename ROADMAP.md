@@ -687,7 +687,7 @@ Every route requires a valid session (`401 { code: 'unauthenticated' }` otherwis
 
 | Method & path | Purpose |
 |---|---|
-| `GET /api/admin/overview` | Counts by status, active incidents (list), last 5 commits across projects, monitor freshness (`lastTickAt`), GitHub token status, SMTP configured flag. |
+| `GET /api/admin/overview` | Counts by status, active incidents (list), last 5 commits across projects, monitor freshness (`lastTickAt`), GitHub token status (`{ configured, tokenExpiresAt, lastAuthErrorAt }`, read from `app_kv`, so no GitHub request), SMTP configured flag. |
 | `GET /api/admin/system` | Jobs (`lastStartedAt`, `lastFinishedAt`, `lastError`), DB size, WAL size, row counts, `system_gaps` (last 10), heartbeat configured, app version (git SHA baked at build). |
 
 **Projects**
@@ -727,7 +727,7 @@ Every route requires a valid session (`401 { code: 'unauthenticated' }` otherwis
 
 | Method & path | Purpose |
 |---|---|
-| `GET /api/admin/github/status` | `{ configured, valid, login?, tokenExpiresAt?, rateLimit: { remaining, resetAt }, lastAuthErrorAt? }` |
+| `GET /api/admin/github/status` | `{ configured, valid, login, error, tokenExpiresAt, rateLimit: { remaining, resetAt }, lastAuthErrorAt }`. `valid`/`login` come from `GET /user`, cached 5 min in memory; `error` is the GitHub error kind when `valid` is false. `rateLimit` reflects the headers of the last GitHub response. |
 | `GET /api/admin/github/repos?q=` | Repos accessible to the token (`GET /user/repos`, paginated, cached 5 min in memory): `{ owner, repo, isPrivate, defaultBranch, description, pushedAt }`. Used by the picker. |
 
 **Technologies**
@@ -1089,7 +1089,9 @@ The ETag must be sent through Octokit with `headers: { 'if-none-match': etag }`.
 
 - The `github` job runs every 15 min. It processes projects sequentially (concurrency 1) with a 250 ms delay between them. That's plenty for under 50 repos and keeps rate limiting simple.
 - A sync is also triggered on project creation, on repo change, and by manual "Sync now" (throttled to one per 10 s per project).
-- If `app_kv.github_rate_limit_reset_at > now`, the job skips the whole run.
+- If `app_kv.github_rate_limit_reset_at > now`, the job skips the whole run. A single-project sync (create, repo change, "Sync now") during that window records `rate_limited` without calling GitHub.
+- The `github` job is registered only when `GITHUB_TOKEN` is set. Repos are processed least recently attempted first. A rate-limit response stops the run.
+- Every request has a 15 s deadline. Concurrent syncs of the same project share one run.
 
 ### 10.4 Error handling
 
@@ -1099,11 +1101,14 @@ The ETag must be sent through Octokit with `headers: { 'if-none-match': etag }`.
 | Token invalid / expired | `401` | `sync_error_kind = 'auth'` for all projects. Store `github_last_auth_error_at`. Stop the run. Show a dashboard banner. |
 | No access / repo deleted / renamed beyond redirect | `404` | `not_found`. Keep the old data. The UI shows "Repository not found or token has no access." |
 | Repo renamed | `301` (Octokit follows) | Update `owner`/`repo` from the response `full_name`. |
-| Empty repo | `409` on commits | `empty`. Clear the commit fields. The UI shows "No commits yet." |
+| Empty repo | `409` on commits | `empty`. Clear the commit fields. The UI shows "No commits yet." This is not a failure: `sync_status = 'ok'` (with `sync_error_kind = 'empty'`) and `last_sync_success_at` advances, because the metadata synced. |
 | Branch missing | `404`/`422` on commits with a valid repo | `branch_missing`. The UI suggests the default branch. |
 | Primary rate limit | `403`/`429` with `x-ratelimit-remaining: 0` | `rate_limited`. Store `reset_at` from `x-ratelimit-reset`. Skip until then. |
 | Secondary rate limit | `403`/`429` with `retry-after` | Same as above, using `retry-after`. |
-| Network / 5xx | others | `network` / `unknown`. Retry on the next cycle. |
+| No access (fine-grained PAT) | `403` without rate-limit headers | `not_found` on the repo call, `branch_missing` on the commit call. |
+| Network / 5xx | others | `network` (no response, timeout, 5xx) / `unknown` (anything else). Retry on the next cycle. |
+
+Successful responses clear `app_kv.github_last_auth_error_at`. A repo rename is followed only if the new `owner/repo` isn't linked to another project.
 
 **On any failure:** keep the last good fetched values, set `sync_status = 'error'`, `last_sync_attempt_at = now`, and leave `last_sync_success_at` unchanged. The UI shows the stale notice: "GitHub data last updated 3 hours ago. Last sync failed: rate limited."
 

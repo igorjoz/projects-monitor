@@ -1,27 +1,34 @@
-import { RANGES, type Range } from '@shared/constants';
+import { type MonitorStatus, RANGES, type Range } from '@shared/constants';
 import { formatCoverage, formatDuration, formatMs, formatUptime } from '@shared/format';
 import type { IncidentDto, Paginated } from '@shared/types';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Clock,
+  Ellipsis,
   ExternalLink,
-  GitBranch,
+  Gauge,
+  Hash,
   Loader2,
+  type LucideIcon,
   Pause,
   Pencil,
   Play,
   RefreshCw,
+  Timer,
   Trash2,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { ResponseTimeChart } from '@/components/charts/response-time-chart';
+import { Sparkline } from '@/components/charts/sparkline';
 import { UptimeBar, UptimeLegend } from '@/components/charts/uptime-bar';
 import { LogoAvatar } from '@/components/logo-avatar';
 import { RelativeTime } from '@/components/relative-time';
 import { StageBadge } from '@/components/stage-badge';
 import { ErrorState } from '@/components/states';
+import { HttpStatusBadge } from '@/components/status/http-status-badge';
 import { StatusBadge } from '@/components/status/status-badge';
 import { TechList } from '@/components/tech-badge';
 import { Button } from '@/components/ui/button';
@@ -31,22 +38,31 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/menu';
 import { Skeleton } from '@/components/ui/misc';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { qk } from '@/lib/query';
 import { untilTime } from '@/lib/relative-time';
-import { useNow } from '@/lib/use-now';
+import { useNow, useSecondClock } from '@/lib/use-now';
+import { cn } from '@/lib/utils';
 import { ChecksTable } from './checks-table';
+import { GithubPanel } from './github';
 import {
   useCheckNow,
   useInvalidateProject,
   usePauseResume,
   useProject,
+  useRecentChecks,
   useResponseTimes,
   useUptime,
 } from './hooks';
@@ -73,7 +89,14 @@ export function ProjectDetailsPage() {
   const [uptimeRange, setUptimeRange] = useState<Range>('24h');
   const [rtRange, setRtRange] = useState<Range>('24h');
   const [confirmName, setConfirmName] = useState('');
-  const uptime = useUptime(id, uptimeRange);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  // All three ranges are loaded so the header can compare them (DESIGN §10.4).
+  const uptimeByRange = {
+    '24h': useUptime(id, '24h'),
+    '7d': useUptime(id, '7d'),
+    '30d': useUptime(id, '30d'),
+  } satisfies Record<Range, unknown>;
+  const uptime = uptimeByRange[uptimeRange];
   const rt = useResponseTimes(id, rtRange);
   const incidents = useQuery({
     queryKey: qk.incidents({ projectId: id }),
@@ -92,6 +115,7 @@ export function ProjectDetailsPage() {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const now = useNow();
+  const recent = useRecentChecks(id, project.data?.monitor.status !== 'not_monitored');
 
   useEffect(() => {
     if (project.data) document.title = `${project.data.displayName} — Project Monitor`;
@@ -112,14 +136,20 @@ export function ProjectDetailsPage() {
 
   return (
     <div className="grid gap-6">
+      {/* On sm+ the top bar shows breadcrumbs instead (DESIGN §10.4). */}
       <Link
         to="/admin"
-        className="inline-flex w-fit items-center gap-1.5 text-muted text-sm hover:text-foreground"
+        className="inline-flex w-fit items-center gap-1.5 text-muted text-sm hover:text-foreground sm:hidden"
       >
         <ArrowLeft className="size-4" /> Dashboard
       </Link>
 
-      <header className="flex flex-wrap items-start gap-4">
+      <header
+        className={cn(
+          'flex flex-wrap items-start gap-4 rounded-xl border border-border bg-surface p-5 sm:p-6',
+          STATUS_WASH[m.status],
+        )}
+      >
         <LogoAvatar name={p.displayName} seed={p.publicSlug} size={48} />
         <div className="min-w-0 flex-1">
           <h1 className="font-semibold text-2xl tracking-[-0.01em]">{p.displayName}</h1>
@@ -136,24 +166,15 @@ export function ProjectDetailsPage() {
             <p className="mt-0.5 text-muted text-sm">No app URL — not monitored</p>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <StatusBadge status={m.status} verifying={m.verifying} />
+            <StatusBadge status={m.status} verifying={m.verifying} dot />
             <StageBadge stage={p.stage} />
             <span className="text-subtle text-xs">{p.isPublic ? 'Public' : 'Private'}</span>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {monitored && !paused ? (
-            <Button variant="secondary" onClick={() => check.mutate(id)} disabled={check.isPending}>
+            <Button variant="accent" onClick={() => check.mutate(id)} disabled={check.isPending}>
               {check.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />} Check now
-            </Button>
-          ) : null}
-          {monitored ? (
-            <Button
-              variant="secondary"
-              onClick={() => pauseResume.mutate({ id, action: paused ? 'resume' : 'pause' })}
-              disabled={pauseResume.isPending || p.stage === 'archived'}
-            >
-              {paused ? <Play /> : <Pause />} {paused ? 'Resume' : 'Pause'}
             </Button>
           ) : null}
           <Button variant="secondary" asChild>
@@ -161,12 +182,36 @@ export function ProjectDetailsPage() {
               <Pencil /> Edit
             </Link>
           </Button>
-          <AlertDialog onOpenChange={() => setConfirmName('')}>
-            <AlertDialogTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Delete project">
-                <Trash2 />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="More actions">
+                <Ellipsis />
               </Button>
-            </AlertDialogTrigger>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {monitored ? (
+                <>
+                  <DropdownMenuItem
+                    onSelect={() => pauseResume.mutate({ id, action: paused ? 'resume' : 'pause' })}
+                    disabled={pauseResume.isPending || p.stage === 'archived'}
+                  >
+                    {paused ? <Play /> : <Pause />} {paused ? 'Resume monitoring' : 'Pause monitoring'}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              ) : null}
+              <DropdownMenuItem destructive onSelect={() => setDeleteOpen(true)}>
+                <Trash2 /> Delete project
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <AlertDialog
+            open={deleteOpen}
+            onOpenChange={(open) => {
+              setDeleteOpen(open);
+              setConfirmName('');
+            }}
+          >
             <AlertDialogContent
               title={`Delete ${p.displayName}?`}
               description="This permanently removes the project, its checks, incidents and history. Archive it instead to keep the history."
@@ -201,13 +246,28 @@ export function ProjectDetailsPage() {
         </div>
       </header>
 
-      <section className="grid gap-4 md:grid-cols-4">
-        <Fact label="Last check" value={m.lastCheckAt ? <RelativeTime t={m.lastCheckAt} /> : '—'} />
-        <Fact label="Response" value={<span className="font-mono tnum">{formatMs(m.lastResponseMs)}</span>} />
-        <Fact label="HTTP status" value={<span className="font-mono tnum">{m.lastHttpStatus ?? '—'}</span>} />
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Fact
-          label="Next check"
-          value={m.nextCheckAt && !paused && monitored ? untilTime(m.nextCheckAt, now) : '—'}
+          icon={Clock}
+          label="Last check"
+          value={m.lastCheckAt ? <RelativeTime t={m.lastCheckAt} /> : '—'}
+        />
+        <Fact
+          icon={Gauge}
+          label="Response"
+          value={<span className="font-mono tnum">{formatMs(m.lastResponseMs)}</span>}
+          aside={
+            recent.data ? (
+              <Sparkline values={recent.data.map((c) => c.responseMs)} className="w-24" height={24} />
+            ) : null
+          }
+        />
+        <Fact icon={Hash} label="HTTP status" value={<HttpStatusBadge code={m.lastHttpStatus} />} />
+        <NextCheckFact
+          lastCheckAt={m.lastCheckAt}
+          nextCheckAt={monitored && !paused ? m.nextCheckAt : null}
+          intervalMs={p.monitoring.checkIntervalS * 1000}
+          now={now}
         />
       </section>
 
@@ -220,6 +280,17 @@ export function ProjectDetailsPage() {
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
             <span className="font-medium font-mono text-[32px] leading-10 tnum">
               {u ? (u.percent === null ? 'No data' : formatUptime(u.percent)) : '—'}
+            </span>
+            <span className="font-mono text-muted text-xs tnum">
+              {RANGES.filter((r) => r !== uptimeRange).map((r, i) => {
+                const d = uptimeByRange[r].data;
+                return (
+                  <span key={r}>
+                    {i > 0 ? ' · ' : ''}
+                    <span className="text-subtle">{r}</span> {d ? formatUptime(d.percent) : '—'}
+                  </span>
+                );
+              })}
             </span>
             {u ? (
               <span className="text-muted text-sm">
@@ -240,7 +311,7 @@ export function ProjectDetailsPage() {
           ) : (
             <UptimeBar data={u} />
           )}
-          <UptimeLegend />
+          <UptimeLegend data={u} />
         </CardContent>
       </Card>
 
@@ -261,7 +332,15 @@ export function ProjectDetailsPage() {
           {rt.isError ? (
             <ErrorState message={errorMessage(rt.error)} onRetry={() => rt.refetch()} />
           ) : (
-            <ResponseTimeChart data={rt.data} />
+            <div
+              className={cn(
+                'transition-opacity duration-150 ease-standard',
+                rt.isPlaceholderData && 'opacity-50',
+              )}
+              aria-busy={rt.isPlaceholderData}
+            >
+              <ResponseTimeChart data={rt.data} />
+            </div>
           )}
           <p className="mt-2 text-subtle text-xs">
             Time to response headers, measured from the monitor's server.
@@ -311,35 +390,7 @@ export function ProjectDetailsPage() {
               </dl>
             </CardContent>
           </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Repository</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-2 text-sm">
-              {p.github ? (
-                <>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-xs">
-                    <GitBranch className="size-3.5 text-muted" />
-                    {p.github.owner}/{p.github.repo}
-                    {p.github.branchOverride ? `@${p.github.branchOverride}` : ''}
-                  </span>
-                  <span className="text-muted text-xs">
-                    {p.github.syncStatus === 'never' ? (
-                      'Not synced yet — GitHub sync arrives in a later milestone.'
-                    ) : p.github.lastSyncSuccessAt ? (
-                      <>
-                        Synced <RelativeTime t={p.github.lastSyncSuccessAt} />
-                      </>
-                    ) : (
-                      'Sync failed'
-                    )}
-                  </span>
-                </>
-              ) : (
-                <span className="text-muted">No repository linked.</span>
-              )}
-            </CardContent>
-          </Card>
+          <GithubPanel project={p} />
           {p.technologies.length ? (
             <Card>
               <CardHeader>
@@ -367,11 +418,78 @@ export function ProjectDetailsPage() {
   );
 }
 
-function Fact({ label, value }: { label: string; value: ReactNode }) {
+/** Status wash behind the header (DESIGN §1 rule 6): status color at 6%, none when calm-neutral. */
+const STATUS_WASH: Record<MonitorStatus, string> = {
+  operational: 'status-wash-success',
+  degraded: 'status-wash-warning',
+  down: 'status-wash-danger',
+  pending: 'status-wash-info',
+  paused: '',
+  not_monitored: '',
+};
+
+function Fact({
+  icon: Icon,
+  label,
+  value,
+  aside,
+  footer,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: ReactNode;
+  aside?: ReactNode;
+  footer?: ReactNode;
+}) {
   return (
-    <div className="rounded-lg border border-border bg-surface px-4 py-3">
-      <div className="text-muted text-xs">{label}</div>
-      <div className="mt-1 text-sm">{value}</div>
+    <div className="relative overflow-hidden rounded-lg border border-border bg-surface px-4 py-3">
+      <div className="flex items-center gap-1.5 text-muted text-xs">
+        <Icon className="size-3.5 text-subtle" aria-hidden />
+        {label}
+      </div>
+      <div className="mt-1 flex min-h-7 items-center justify-between gap-3 text-sm">
+        <div className="min-w-0">{value}</div>
+        {aside}
+      </div>
+      {footer}
     </div>
+  );
+}
+
+/** Countdown to the next scheduled check with a thin progress track along the card's bottom edge. */
+function NextCheckFact({
+  lastCheckAt,
+  nextCheckAt,
+  intervalMs,
+  now,
+}: {
+  lastCheckAt: number | null;
+  nextCheckAt: number | null;
+  intervalMs: number;
+  now: number;
+}) {
+  const clock = useSecondClock(nextCheckAt !== null);
+  const t = Math.max(now, clock);
+  if (nextCheckAt === null) return <Fact icon={Timer} label="Next check" value="—" />;
+  const span = lastCheckAt !== null && nextCheckAt > lastCheckAt ? nextCheckAt - lastCheckAt : intervalMs;
+  const progress = Math.min(1, Math.max(0, 1 - (nextCheckAt - t) / span));
+  return (
+    <Fact
+      icon={Timer}
+      label="Next check"
+      value={<span className="tnum">{untilTime(nextCheckAt, t)}</span>}
+      footer={
+        <div
+          className="absolute inset-x-0 bottom-0 h-0.5 bg-surface-raised"
+          role="progressbar"
+          aria-label="Time until the next check"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress * 100)}
+        >
+          <div className="h-full bg-primary/70" style={{ width: `${progress * 100}%` }} />
+        </div>
+      }
+    />
   );
 }
