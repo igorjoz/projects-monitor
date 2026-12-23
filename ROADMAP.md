@@ -1517,7 +1517,7 @@ monitor.igorjoz.com {
 ```
 
 - **HTTPS:** Caddy obtains and renews the certificate itself (HTTP-01) and redirects HTTP to HTTPS. No certbot.
-- Apply changes with `sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy`. A reload doesn't drop the other sites' connections, and an invalid config is rejected without affecting them.
+- Apply changes with `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy`. A reload doesn't drop the other sites' connections, and an invalid config is rejected without affecting them. Run `validate` as the `caddy` user: run as root, it creates `/var/log/caddy/monitor.log` owned by root, and the reload then fails because Caddy can't open it.
 - **No X-Forwarded-For spoofing:** with no `trusted_proxies` configured, Caddy replaces any client-sent `X-Forwarded-For` with the real peer address. It also sets `X-Forwarded-Proto` and passes `Host` through by default.
 - The app's `trustProxy` must trust only `127.0.0.1` and the compose network gateway `192.168.200.1` (configurable `TRUST_PROXY`), so `request.ip` is reliable for rate limiting.
 - Vite emits hashed asset filenames. Fastify static serves `/assets/*` with `Cache-Control: public, max-age=31536000, immutable` and `index.html` with `no-cache`.

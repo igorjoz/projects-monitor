@@ -1,7 +1,8 @@
 # Host Caddy site for the monitor (ROADMAP §16.4).
 # Install: sudo cp deploy/caddy/monitor.igorjoz.com.caddy /etc/caddy/monitor.caddy
 #          add `import /etc/caddy/monitor.caddy` to /etc/caddy/Caddyfile
-#          sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#          sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# (validate as the caddy user: as root it creates the log file owned by root and the reload fails.)
 # Caddy obtains and renews the certificate itself (HTTP-01), and redirects HTTP to HTTPS.
 monitor.igorjoz.com {
 	encode zstd gzip

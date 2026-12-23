@@ -88,7 +88,7 @@ docker compose exec app node dist/server/cli.js admin:create --username igor
 
 sudo cp deploy/caddy/monitor.igorjoz.com.caddy /etc/caddy/monitor.caddy
 echo 'import /etc/caddy/monitor.caddy' | sudo tee -a /etc/caddy/Caddyfile
-sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 curl -fsS https://monitor.igorjoz.com/healthz
 
 crontab -e   # 30 2 * * * /opt/projects-monitor/deploy/backup.sh >> /opt/projects-monitor/backup.log 2>&1
