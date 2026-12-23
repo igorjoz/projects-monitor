@@ -1,11 +1,11 @@
 import type { UptimeDto, UptimeSegmentDto } from '@shared/types';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { safeNext } from '@/features/auth/login-page';
 import { niceTicks, thresholdInScale } from './charts/response-time-chart';
 import { sparklinePaths } from './charts/sparkline';
 import { barState, UptimeLegend } from './charts/uptime-bar';
-import { initialsOf } from './logo-avatar';
+import { initialsOf, LogoAvatar } from './logo-avatar';
 import { HttpStatusBadge } from './status/http-status-badge';
 import { StatusBadge } from './status/status-badge';
 
@@ -120,5 +120,40 @@ describe('HttpStatusBadge', () => {
     expect(screen.getByText('Server error')).toBeInTheDocument();
     rerender(<HttpStatusBadge code={null} />);
     expect(screen.getByText('—')).toBeInTheDocument();
+  });
+});
+
+describe('LogoAvatar', () => {
+  const styleOf = (seed: string) => {
+    const { container, unmount } = render(<LogoAvatar name="Pocket Ledger" seed={seed} />);
+    const style = (container.firstElementChild as HTMLElement).getAttribute('style');
+    const text = container.textContent;
+    unmount();
+    return { style, text };
+  };
+
+  it('renders initials deterministically from the name and slug', () => {
+    const a = styleOf('pocket-ledger');
+    expect(a.text).toBe('PL');
+    expect(styleOf('pocket-ledger')).toEqual(a);
+    // Some other slug lands on a different palette entry.
+    const others = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((s) => styleOf(s).style);
+    expect(new Set(others).size).toBeGreaterThan(1);
+  });
+
+  it('shows the image, and falls back to initials when it fails to load', () => {
+    const { container } = render(<LogoAvatar name="Globemory" seed="globemory" src="/api/logos/x?v=1" />);
+    const img = container.querySelector('img')!;
+    expect(img).toHaveAttribute('src', '/api/logos/x?v=1');
+    expect(img).toHaveAttribute('alt', '');
+    fireEvent.error(img);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.textContent).toBe('G');
+  });
+
+  it('a hidden name shows a neutral glyph, not initials', () => {
+    const { container } = render(<LogoAvatar name="Secret" seed="secret" hidden />);
+    expect(container.textContent).toBe('');
+    expect(container.querySelector('svg')).not.toBeNull();
   });
 });

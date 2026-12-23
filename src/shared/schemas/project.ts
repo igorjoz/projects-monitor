@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MONITOR_LIMITS, STAGES } from '../constants.js';
+import { LOGO_MODES, MONITOR_LIMITS, STAGES } from '../constants.js';
 import { normalizeAppUrl, parseGithubRepo, SLUG_PATTERN } from '../url.js';
 
 /** Empty string → null; trims. */
@@ -107,3 +107,5 @@ export const technologyPatchBody = z
     simpleIconSlug: z.string().max(100).nullable(),
   })
   .partial();
+
+export const projectLogoModeBody = z.object({ logoMode: z.enum(LOGO_MODES) });

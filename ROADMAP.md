@@ -601,7 +601,7 @@ A seed migration inserts a curated catalog: Laravel, PHP, React, TypeScript, Jav
 | width / height | int | |
 | created_at | int | |
 
-The file on disk is `DATA_DIR/uploads/logos/<id>.<ext>`. Deleting a row also deletes the file, in a service function. Orphan cleanup runs in the retention job.
+The file on disk is `DATA_DIR/uploads/logos/<id>.<ext>`. Deleting a row also deletes the file, in a service function (`LogoService`); deleting a project removes its files from disk right after the cascade. Orphan cleanup runs in the retention job.
 
 ### 4.14 `app_kv`
 
@@ -710,10 +710,12 @@ Every route requires a valid session (`401 { code: 'unauthenticated' }` otherwis
 | `GET /api/admin/projects/:id/checks?cursor=&limit=&outcome=` | Raw checks, newest first (30 days max). |
 | `GET /api/admin/projects/:id/uptime?range=` | Like the public version plus `downMs`, `coveredMs`, `pausedMs`, `gapMs`. |
 | `GET /api/admin/projects/:id/response-times?range=` | Bucketed `{ t, avgMs, minMs, maxMs, p95Ms, failCount }` plus `thresholdMs`, and summary `{ lastMs, avgMs, minMs, maxMs }`. |
-| `POST /api/admin/projects/:id/logo` | `multipart/form-data`, field `file` (§11). |
-| `POST /api/admin/projects/:id/logo/favicon` | Re-fetch the favicon now. |
-| `DELETE /api/admin/projects/:id/logo` | Remove the uploaded logo. `logo_mode` falls back to `auto`. |
-| `PATCH /api/admin/projects/:id/logo` | `{ logoMode }`. |
+| `POST /api/admin/projects/:id/logo` | `multipart/form-data`, field `file` (§11). Returns `AdminProjectDetail`. Errors: `415 unsupported_image`, `413 file_too_large`, `400 invalid_image`. If `logo_mode` is `initials` or `favicon`, it switches to `upload`, so the new image is visible. |
+| `POST /api/admin/projects/:id/logo/favicon` | Re-fetch the favicon now and wait for the result. Throttled to one per 10 s (`429`). `409` without an app URL; `422 favicon_not_found` when nothing usable was found (the previous favicon is kept). |
+| `DELETE /api/admin/projects/:id/logo` | Remove the uploaded logo. `logo_mode` `upload` falls back to `auto`. |
+| `PATCH /api/admin/projects/:id/logo` | `{ logoMode }`. `upload` / `favicon` are rejected (`400`) while that file doesn't exist. |
+
+`AdminProjectDetail.logo` is `{ mode, url, upload, favicon }`: `url` is the resolved logo (`null` = initials), `upload` and `favicon` describe the stored files (`{ url, mime, width, height, createdAt }`). Logo URLs are `/api/logos/<uuid>?v=<first 16 hex chars of sha256>`.
 
 **Incidents**
 
@@ -1139,7 +1141,7 @@ The UI always says **"Last commit"** or **"Last activity"**, and never "Deployed
 - `favicon`
 - `initials`
 
-The resolved logo is computed on the server and sent as `{ url }` or `{ initials }`.
+The resolved logo is computed on the server and sent as `{ url }` or `{ initials }` (admin DTOs: `logo.url`, `null` meaning initials). The resolution is one function, `resolvedLogoFileId` (`src/server/modules/logos/service.ts`), shared by the DTOs and the access check in §11.6.
 
 ### 11.2 Upload
 
@@ -1148,11 +1150,13 @@ The resolved logo is computed on the server and sent as `{ url }` or `{ initials
 - **Processing with sharp:** `sharp(buf, { limitInputPixels: 4096*4096, animated: false }).resize(256, 256, { fit: 'contain', background: transparent }).webp({ quality: 90 })`.
   - SVG is **rasterised** (librsvg), so scripts and external references never reach the browser.
   - Output is always `image/webp` with metadata stripped.
-- Write to a temp file, then `rename` into `uploads/logos/<uuid>.webp` (atomic). Insert the `files` row, set `logo_upload_file_id`, then delete the previous upload file.
+- SVG is rendered at a density that yields at least 256 px (instead of upscaling a small raster). Corrupt or undecodable input returns `400 invalid_image`.
+- Write to a temp file, then `rename` into `uploads/logos/<uuid>.webp` (atomic). Insert the `files` row, set `logo_upload_file_id`, then delete the previous upload file. If the transaction fails, the new file is removed.
+- Multipart parsing is registered only on the upload route (`limits: { fileSize: 1 MiB, files: 1, fields: 0, parts: 1 }`). The size is also checked in the browser before uploading.
 
 ### 11.3 Favicon discovery
 
-Triggered when the URL is set or changed, and by manual re-fetch. It doesn't run on a schedule.
+Triggered when the URL is set or changed (in the background, after the request), and by manual re-fetch. It doesn't run on a schedule. One discovery runs per project at a time; a result is dropped if the URL changed while it was running.
 
 1. `safeFetch(appUrl, { maxBodyBytes: 512 KiB, timeoutMs: 8000, accept: 'text/html' })`.
 2. Parse `<link rel>` tags with a small regex/tokenizer over the `<head>`. Pull in no HTML parser dependency. Candidates, in order:
@@ -1161,8 +1165,9 @@ Triggered when the URL is set or changed, and by manual re-fetch. It doesn't run
    3. the `icon` with the largest `sizes`
    4. any `icon`
    5. `/favicon.ico`
-   - Relative hrefs are resolved against the final URL.
-3. Fetch the first candidate that succeeds via `safeFetch` (`maxBodyBytes: 512 KiB`).
+   - Relative hrefs are resolved against the final URL. Only `http(s)` candidates are kept, deduplicated, at most 6.
+   - If the page itself fails (timeout, 5xx, body over 512 KiB), `/favicon.ico` is still tried. A `blocked_target` or invalid URL stops discovery entirely.
+3. Fetch the first candidate that succeeds via `safeFetch` (`maxBodyBytes: 512 KiB`, 8 s each). Success means `200` with bytes whose magic matches a supported type; the `Content-Type` header is ignored.
 4. If it is PNG, JPEG, WebP, GIF or SVG, run it through the same sharp pipeline, producing a 256 px WebP. Small icons are upscaled with `kernel: nearest` when ≤ 32 px, to avoid blur.
 5. If it is ICO (magic `00 00 01 00`), first try to extract the largest embedded PNG entry (parse the ICO directory, around 30 lines). If that fails, store the raw ICO as `image/x-icon`, limited to 256 KiB.
 6. On failure, keep the previous favicon if any, and log at `info`. Auto mode falls back to initials.
@@ -1192,7 +1197,9 @@ Rendered **client-side** (`LogoAvatar`): 1–2 letters from the display name (`G
    - `Content-Disposition: inline`
    - Cache:
      - public and the `?v=` matches sha256: `Cache-Control: public, max-age=86400, immutable`
+     - public without a matching `?v=`: `Cache-Control: public, max-age=300`
      - admin-only: `Cache-Control: private, no-store`
+   - Malformed ids (not a UUID v4) return the same 404 without touching the DB.
 4. Files live outside any static directory. `@fastify/static` serves only `dist/web`. There is no public uploads directory at all.
 
 ---
@@ -1736,11 +1743,11 @@ The baseline applies to every stage: `npm run typecheck`, `npm run lint` and `np
 - [ ] Relative commit time is computed client-side and updates without a reload.
 
 ### M9: Logos
-- [ ] Upload PNG/JPEG/WebP/GIF/SVG up to 1 MiB → stored as 256 px WebP. Anything else, or larger, → a clear error.
-- [ ] An SVG containing `<script>` is rasterised. The served file is WebP.
-- [ ] Favicon auto-fetch works for a site with an `apple-touch-icon`, a site with only `/favicon.ico`, and an SVG icon. It goes through `safeFetch` (SSRF-safe).
-- [ ] Initials fallback renders deterministically.
-- [ ] A private project's logo URL returns 404 without a session and 200 with one. No uploads directory is reachable statically.
+- [x] Upload PNG/JPEG/WebP/GIF/SVG up to 1 MiB → stored as 256 px WebP. Anything else, or larger, → a clear error.
+- [x] An SVG containing `<script>` is rasterised. The served file is WebP.
+- [x] Favicon auto-fetch works for a site with an `apple-touch-icon`, a site with only `/favicon.ico`, and an SVG icon. It goes through `safeFetch` (SSRF-safe).
+- [x] Initials fallback renders deterministically.
+- [x] A private project's logo URL returns 404 without a session and 200 with one. No uploads directory is reachable statically.
 
 ### M10: Visibility & public dashboard
 - [ ] With no public projects, `/` shows the hero and an empty state, and the stats show zero. No private data appears anywhere in the network responses.

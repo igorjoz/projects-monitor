@@ -71,6 +71,23 @@ export interface MonitoringConfigDto {
   failureThreshold: number;
 }
 
+export interface LogoFileDto {
+  /** `/api/logos/<id>?v=<hash>`: access-checked, changes with the content. */
+  url: string;
+  mime: string;
+  width: number | null;
+  height: number | null;
+  createdAt: number;
+}
+
+/** The resolved logo (ROADMAP §11.1). `url: null` = initials, rendered client-side. */
+export interface ProjectLogoDto {
+  mode: LogoMode;
+  url: string | null;
+  upload: LogoFileDto | null;
+  favicon: LogoFileDto | null;
+}
+
 export interface AdminProjectDto {
   id: number;
   publicSlug: string;
@@ -83,6 +100,7 @@ export interface AdminProjectDto {
   isPublic: boolean;
   sortOrder: number;
   logoMode: LogoMode;
+  logo: ProjectLogoDto;
   monitoring: MonitoringConfigDto;
   monitor: MonitorStateDto;
   github: GithubDto | null;
@@ -192,6 +210,8 @@ export interface OverviewDto {
     projectId: number;
     projectName: string;
     logoMode: LogoMode;
+    logoUrl: string | null;
+    projectSlug: string;
     sha: string;
     at: number;
     message: string;

@@ -150,7 +150,7 @@ export function ProjectDetailsPage() {
           STATUS_WASH[m.status],
         )}
       >
-        <LogoAvatar name={p.displayName} seed={p.publicSlug} size={48} />
+        <LogoAvatar name={p.displayName} seed={p.publicSlug} src={p.logo.url} size={48} />
         <div className="min-w-0 flex-1">
           <h1 className="font-semibold text-2xl tracking-[-0.01em]">{p.displayName}</h1>
           {p.appUrl ? (

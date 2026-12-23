@@ -82,6 +82,12 @@ export type SegmentState = (typeof SEGMENT_STATES)[number];
 
 export const LOGO_MODES = ['auto', 'upload', 'favicon', 'initials'] as const;
 export type LogoMode = (typeof LOGO_MODES)[number];
+export const LOGO_MODE_LABELS: Record<LogoMode, string> = {
+  auto: 'Auto',
+  upload: 'Uploaded logo',
+  favicon: 'Favicon',
+  initials: 'Initials',
+};
 
 export const NOTIFICATION_EVENTS = ['down', 'recovered'] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];

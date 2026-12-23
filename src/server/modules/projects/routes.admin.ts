@@ -28,7 +28,7 @@ export async function adminProjectRoutes(app: FastifyInstance, ctx: AppContext) 
   app.patch('/projects/:id', async (req) => svc.update(parse(idParam, req.params).id, req.body));
 
   app.delete('/projects/:id', async (req, reply) => {
-    svc.delete(parse(idParam, req.params).id);
+    await svc.delete(parse(idParam, req.params).id);
     return reply.code(204).send();
   });
 

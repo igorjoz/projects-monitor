@@ -195,13 +195,14 @@ export class ProjectsService {
       return project.id;
     });
     if (body.github) this.ctx.github.trigger(id);
+    if (body.appUrl) this.ctx.logos.trigger(id);
     return this.getDto(id);
   }
 
   update(id: number, input: unknown): AdminProjectDto {
     const body = parse(projectPatchBody, input);
     const now = this.ctx.clock.now();
-    this.db.transaction((tx) => {
+    const urlChanged = this.db.transaction((tx) => {
       const before = tx.select().from(projects).where(eq(projects.id, id)).get();
       if (!before) throw notFound();
       if (body.publicSlug !== undefined) assertSlugFree(tx, body.publicSlug, id);
@@ -242,13 +243,19 @@ export class ProjectsService {
       if (before.appUrl !== after.appUrl) this.ctx.monitor.onUrlChanged(tx, after, before.appUrl, now);
       if (archiving && after.appUrl) this.ctx.monitor.pauseInTx(tx, id, now, 'archived');
       if (unarchiving && after.appUrl) this.ctx.monitor.resumeInTx(tx, id, now);
+      return Boolean(after.appUrl) && before.appUrl !== after.appUrl;
     });
+    // A new URL means a new site: discover its favicon (ROADMAP §11.3).
+    if (urlChanged) this.ctx.logos.trigger(id);
     return this.getDto(id);
   }
 
-  delete(id: number) {
+  /** Hard delete. Rows cascade; logo files are removed from disk afterwards (ROADMAP §4.13). */
+  async delete(id: number) {
+    const logoFiles = this.ctx.logos.filesOf(id);
     const res = this.db.delete(projects).where(eq(projects.id, id)).run();
     if (res.changes === 0) throw notFound();
+    await this.ctx.logos.unlinkAll(logoFiles);
   }
 
   setTechnologies(id: number, input: unknown): AdminProjectDto {

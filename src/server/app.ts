@@ -15,6 +15,7 @@ import type { AppContext } from './context.js';
 import { AppError } from './lib/errors.js';
 import { adminGithubRoutes } from './modules/github/routes.js';
 import { adminIncidentRoutes } from './modules/incidents/routes.js';
+import { adminLogoRoutes, logoRoutes } from './modules/logos/routes.js';
 import { adminMonitoringRoutes } from './modules/monitoring/routes.js';
 import { adminProjectRoutes } from './modules/projects/routes.admin.js';
 import { healthStatus } from './modules/system/health.js';
@@ -137,11 +138,15 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions = {}): Pro
       await adminMonitoringRoutes(admin, ctx);
       await adminIncidentRoutes(admin, ctx);
       await adminGithubRoutes(admin, ctx);
+      await adminLogoRoutes(admin, ctx);
       await adminTechnologyRoutes(admin, ctx);
       await adminSystemRoutes(admin, ctx);
     },
     { prefix: '/api/admin' },
   );
+
+  // Logos are served by an access-checked route; there is no static uploads directory (ROADMAP §11.6).
+  await app.register((instance) => logoRoutes(instance, ctx), { prefix: '/api' });
 
   const webRoot = opts.webRoot ?? DEFAULT_WEB_ROOT;
   const hasWeb = fs.existsSync(path.join(webRoot, 'index.html'));

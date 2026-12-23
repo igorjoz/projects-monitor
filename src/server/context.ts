@@ -8,6 +8,7 @@ import type { Resolver } from './lib/safe-fetch.js';
 import { type Clock, systemClock } from './lib/time.js';
 import { createLogger, type Logger } from './logger.js';
 import { GithubService } from './modules/github/sync.js';
+import { LogoService } from './modules/logos/service.js';
 import type { performCheck } from './modules/monitoring/checker.js';
 import { MonitorService } from './modules/monitoring/service.js';
 import { createSmtpMailer, type Mailer } from './modules/notifications/mailer.js';
@@ -28,6 +29,7 @@ export interface AppContext {
   outbox: Outbox;
   monitor: MonitorService;
   github: GithubService;
+  logos: LogoService;
   resolver?: Resolver;
 }
 
@@ -42,6 +44,8 @@ export interface ContextOptions {
   githubFetch?: typeof fetch;
   /** Delay between projects in the scheduled GitHub run (default 250 ms). */
   githubDelayMs?: number;
+  /** Fetch favicons in the background when an app URL is set (default true; tests turn it off). */
+  faviconAutoFetch?: boolean;
   /** Overrides config.dbPath, e.g. ':memory:'. */
   dbFile?: string;
 }
@@ -81,6 +85,15 @@ export function createContext(config: Config, opts: ContextOptions = {}): { ctx:
       token: config.github.token,
       fetch: opts.githubFetch,
       delayMs: opts.githubDelayMs,
+    }),
+    logos: new LogoService({
+      db: handle.db,
+      clock,
+      log,
+      uploadsDir: config.uploadsDir,
+      allowPrivateTargets: config.allowPrivateTargets,
+      resolver: opts.resolver,
+      autoFetch: opts.faviconAutoFetch ?? true,
     }),
     resolver: opts.resolver,
   };

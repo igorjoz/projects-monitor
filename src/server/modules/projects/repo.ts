@@ -3,6 +3,7 @@ import { VISIBILITY_FIELDS, type VisibilityField } from '../../../shared/constan
 import type { AdminProjectDto, GithubDto, MonitorStateDto, TechnologyDto } from '../../../shared/types.js';
 import type { Db } from '../../db/client.js';
 import {
+  type FileRow,
   type GithubRepoRow,
   githubRepos,
   type MonitorStateRow,
@@ -13,6 +14,7 @@ import {
   type TechnologyRow,
   technologies,
 } from '../../db/schema.js';
+import { loadLogoFiles, toProjectLogoDto } from '../logos/service.js';
 import { displayDescription, displayName } from './display.js';
 
 export interface ProjectAggregate {
@@ -20,6 +22,8 @@ export interface ProjectAggregate {
   github: GithubRepoRow | null;
   state: MonitorStateRow | null;
   technologies: TechnologyRow[];
+  /** Logo files referenced by the project (upload and favicon). */
+  logoFiles: Map<string, FileRow>;
 }
 
 export function toTechnologyDto(t: TechnologyRow): TechnologyDto {
@@ -56,11 +60,16 @@ export function loadAggregates(db: Db, ids?: number[]): ProjectAggregate[] {
     )
     .orderBy(asc(projectTechnologies.position))
     .all();
+  const logoFiles = loadLogoFiles(
+    db,
+    rows.map((r) => r.project),
+  );
   return rows.map((r) => ({
     project: r.project,
     github: r.github,
     state: r.state,
     technologies: techRows.filter((t) => t.projectId === r.project.id).map((t) => t.tech),
+    logoFiles,
   }));
 }
 
@@ -147,6 +156,7 @@ export function toAdminProjectDto(
     isPublic: p.isPublic,
     sortOrder: p.sortOrder,
     logoMode: p.logoMode,
+    logo: toProjectLogoDto(p, a.logoFiles),
     monitoring: {
       enabled: p.monitoringEnabled,
       checkIntervalS: p.checkIntervalS,

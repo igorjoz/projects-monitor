@@ -51,6 +51,8 @@ export async function createHarness(
     clock,
     mailer: opts.smtp === false ? null : mailer,
     dbFile: opts.dbFile ?? ':memory:',
+    // Background favicon fetches would hit the network; logo tests enable them explicitly.
+    faviconAutoFetch: opts.faviconAutoFetch ?? false,
     log: createLogger('silent'),
   });
   const app = await buildApp(ctx, { logRequests: false, webRoot: '/nonexistent' });
@@ -61,6 +63,7 @@ export async function createHarness(
     mailer,
     async close() {
       await ctx.github.idle();
+      await ctx.logos.idle();
       await app.close();
       close();
     },

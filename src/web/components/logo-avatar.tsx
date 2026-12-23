@@ -1,4 +1,5 @@
 import { Box } from 'lucide-react';
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 
 // Initials palette: the only hex values allowed outside globals.css (DESIGN §7.5).
@@ -52,6 +53,7 @@ export function LogoAvatar({
   src,
   size = 40,
   hidden,
+  alt = '',
   className,
 }: {
   name: string;
@@ -61,17 +63,30 @@ export function LogoAvatar({
   size?: keyof typeof SIZES;
   /** Public card with the name hidden: neutral glyph, no initials. */
   hidden?: boolean;
+  /** The project name when it isn't rendered next to the logo; "" (decorative) otherwise (DESIGN §7.5). */
+  alt?: string;
   className?: string;
 }) {
+  // A logo that fails to load (deleted, offline) falls back to initials instead of a broken image.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const base = cn(
     'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-border font-semibold',
     SIZES[size],
     className,
   );
-  if (src) {
+  if (src && src !== failedSrc) {
     return (
-      <span className={cn(base, 'bg-surface-raised p-[12%]')}>
-        <img src={src} alt="" className="size-full object-contain" />
+      // 12% inset on each side (DESIGN §7.5). Percentage padding would follow the parent's width,
+      // so the image is sized relative to the avatar instead.
+      <span className={cn(base, 'bg-surface-raised')}>
+        <img
+          src={src}
+          alt={alt}
+          className="size-[76%] object-contain"
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSrc(src)}
+        />
       </span>
     );
   }
@@ -87,7 +102,7 @@ export function LogoAvatar({
     <span
       className={cn(base, 'text-foreground')}
       style={{ ['--logo-bg-dark' as string]: color.dark, ['--logo-bg-light' as string]: color.light }}
-      aria-hidden
+      {...(alt ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': true })}
     >
       <span className="absolute inset-0 bg-[var(--logo-bg-light)] dark:bg-[var(--logo-bg-dark)]" />
       <span className="relative">{initialsOf(name)}</span>

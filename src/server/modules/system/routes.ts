@@ -7,6 +7,7 @@ import type { AppContext } from '../../context.js';
 import { githubRepos, projects, systemGaps } from '../../db/schema.js';
 import { getKvNumber, KV } from '../../lib/kv.js';
 import { listIncidents } from '../incidents/service.js';
+import { loadLogoFiles, toProjectLogoDto } from '../logos/service.js';
 import { displayName } from '../projects/display.js';
 import { loadAggregates, toMonitorStateDto } from '../projects/repo.js';
 import { countRows } from './retention.js';
@@ -41,6 +42,10 @@ export async function adminSystemRoutes(app: FastifyInstance, ctx: AppContext) {
       .orderBy(desc(githubRepos.lastCommitAt))
       .limit(5)
       .all();
+    const logoFiles = loadLogoFiles(
+      ctx.db,
+      commits.map((c) => c.p),
+    );
     return {
       counts: { ...counts, total, archived },
       activeIncidents: listIncidents(ctx.db, { status: 'active', limit: 20 }, now).items,
@@ -48,6 +53,8 @@ export async function adminSystemRoutes(app: FastifyInstance, ctx: AppContext) {
         projectId: p.id,
         projectName: displayName(p, g),
         logoMode: p.logoMode,
+        logoUrl: toProjectLogoDto(p, logoFiles).url,
+        projectSlug: p.publicSlug,
         sha: g.lastCommitSha!,
         at: g.lastCommitAt!,
         message: g.lastCommitMessage ?? '',

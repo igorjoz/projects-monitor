@@ -335,7 +335,7 @@ A 24 px chip, `radius-sm`, `surface-raised` bg, `border`. It shows a 14 px icon 
 ### 7.5 LogoAvatar
 
 - Sizes: 24, 32, 40, 48 and 72 px. Shape: `radius-md` (rounded square, not a circle). A 1 px `border` sits inside.
-- The image is rendered with `object-contain` on a `surface-raised` background with 12% padding, so that favicons never touch the edges.
+- The image is rendered with `object-contain` on a `surface-raised` background, inset 12% on each side (the image is 76% of the avatar; percentage padding would follow the parent's width), so that favicons never touch the edges. An image that fails to load falls back to initials.
 - **Initials fallback:** 1–2 letters, Geist 600, 40% of the size. A domain-like name (`igorjoz.com`, `www.my-app.dev`) drops its TLD and a leading `www` first, so `igorjoz.com` → `I`, not `IC`. The background comes from a hash of the slug into this fixed palette (dark / light): indigo `#3B3F8F`/`#E0E3FF`, teal `#1E5E5A`/`#D5F3EF`, violet `#4C3A7A`/`#ECE3FF`, slate `#334155`/`#E2E8F0`, amber `#6B4E16`/`#FDF0D5`, rose `#6E2E43`/`#FCE4EA`. Text is `#EEF2FF` on dark and `#0F1426` on light. These are the only hex values allowed outside `globals.css`.
 - A hidden name (public) shows a neutral `Box` glyph in `muted`, not initials.
 - `alt`: the project name, or `""` when the name is rendered right next to it (decorative).
@@ -672,6 +672,9 @@ The wireframes show structure, not exact pixels. All views are responsive (§13)
 - **Logo section:**
   - a current-logo preview at 72 and 32 px
   - a mode select (Auto, Upload, Favicon, Initials), an Upload button (drag & drop area, "PNG, JPG, WebP, GIF or SVG · max 1 MB"), Re-fetch favicon, and Remove
+  - the select offers Upload and Favicon only when that file exists; a caption says what is shown ("Showing: Favicon")
+  - logo actions apply immediately (caption "Logo changes are saved immediately."), not on Save
+  - on a new project the section only explains that the favicon is fetched automatically and a logo can be uploaded after creation
 - **Monitoring section:**
   - numeric inputs with units (`s`, `ms`) and help text
   - "Confirm down after N consecutive failures (re-check after 20 s)"

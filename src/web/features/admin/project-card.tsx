@@ -51,7 +51,7 @@ export function AdminProjectCard({ project: p }: { project: AdminProjectDto }) {
       )}
     >
       <header className="flex items-start gap-3">
-        <LogoAvatar name={p.displayName} seed={p.publicSlug} />
+        <LogoAvatar name={p.displayName} seed={p.publicSlug} src={p.logo.url} />
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-semibold text-[15px]">
             <Link to={`/admin/projects/${p.id}`} className="after:absolute after:inset-0 after:rounded-xl">

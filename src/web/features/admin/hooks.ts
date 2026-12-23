@@ -1,4 +1,4 @@
-import type { Range } from '@shared/constants';
+import type { LogoMode, Range } from '@shared/constants';
 import { GITHUB_ERROR_KIND_LABELS } from '@shared/constants';
 import type {
   AdminProjectDto,
@@ -184,4 +184,45 @@ export function useSyncNow() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+}
+
+/** Logo actions (upload, favicon re-fetch, remove, mode). Each returns the fresh project. */
+export function useLogoActions(id: number) {
+  const qc = useQueryClient();
+  const onSuccess = (p: AdminProjectDto) => {
+    qc.setQueryData(qk.project(id), p);
+    void qc.invalidateQueries({ queryKey: qk.projectsAll });
+    void qc.invalidateQueries({ queryKey: qk.overview });
+  };
+  const base = `/api/admin/projects/${id}/logo`;
+  return {
+    upload: useMutation({
+      mutationFn: (file: File) => api.upload<AdminProjectDto>(base, file),
+      onSuccess: (p) => {
+        onSuccess(p);
+        toast.success('Logo uploaded');
+      },
+    }),
+    refetch: useMutation({
+      mutationFn: () => api.post<AdminProjectDto>(`${base}/favicon`),
+      onSuccess: (p) => {
+        onSuccess(p);
+        toast.success('Favicon updated');
+      },
+      onError: (e) => toast.error(errorMessage(e)),
+    }),
+    remove: useMutation({
+      mutationFn: () => api.delete<AdminProjectDto>(base),
+      onSuccess: (p) => {
+        onSuccess(p);
+        toast.success('Uploaded logo removed');
+      },
+      onError: (e) => toast.error(errorMessage(e)),
+    }),
+    setMode: useMutation({
+      mutationFn: (logoMode: LogoMode) => api.patch<AdminProjectDto>(base, { logoMode }),
+      onSuccess,
+      onError: (e) => toast.error(errorMessage(e)),
+    }),
+  };
 }

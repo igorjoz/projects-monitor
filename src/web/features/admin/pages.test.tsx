@@ -1,6 +1,7 @@
 import type { AdminProjectDto, OverviewDto, ResponseSeriesDto, UptimeDto } from '@shared/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/menu';
@@ -23,6 +24,7 @@ const project: AdminProjectDto = {
   isPublic: false,
   sortOrder: 0,
   logoMode: 'auto',
+  logo: { mode: 'auto', url: null, upload: null, favicon: null },
   monitoring: {
     enabled: true,
     checkIntervalS: 60,
@@ -111,6 +113,18 @@ const githubProject: AdminProjectDto = {
   displayName: 'globemory-web-app',
   nameOverride: null,
   descriptionOverride: 'My own description',
+  logo: {
+    mode: 'auto',
+    url: '/api/logos/0f8c5f7e-4a51-4d7e-9a43-7d1c2b6e9f00?v=abc',
+    upload: {
+      url: '/api/logos/0f8c5f7e-4a51-4d7e-9a43-7d1c2b6e9f00?v=abc',
+      mime: 'image/webp',
+      width: 256,
+      height: 256,
+      createdAt: NOW - 86_400_000,
+    },
+    favicon: null,
+  },
   github: {
     owner: 'igorjoz',
     repo: 'globemory-web-app',
@@ -257,5 +271,37 @@ describe('admin pages render with API data', () => {
   it('project editor (new)', async () => {
     renderAt('/admin/projects/new', '/admin/projects/new', <ProjectEditorPage />);
     expect(await screen.findByRole('button', { name: 'Create project' })).toBeInTheDocument();
+  });
+
+  it('project editor: logo section with the current logo and its actions', async () => {
+    const { container } = renderAt(
+      '/admin/projects/2/edit',
+      '/admin/projects/:id/edit',
+      <ProjectEditorPage />,
+    );
+    expect(await screen.findByText(/Showing: Uploaded logo/)).toBeInTheDocument();
+    // Preview at 72 and 32 px, plus nothing else on this page.
+    const imgs = container.querySelectorAll('img[src^="/api/logos/"]');
+    expect(imgs).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Remove upload/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Re-fetch favicon/ })).toBeEnabled();
+    expect(screen.getByText('PNG, JPG, WebP, GIF or SVG · max 1 MB')).toBeInTheDocument();
+    expect(screen.getByText('No favicon found yet.')).toBeInTheDocument();
+  });
+
+  it('project editor: a file over 1 MB is rejected before uploading', async () => {
+    renderAt('/admin/projects/1/edit', '/admin/projects/:id/edit', <ProjectEditorPage />);
+    const input = await screen.findByLabelText('Upload a logo');
+    const big = new File([new Uint8Array(1024 * 1024 + 1)], 'big.png', { type: 'image/png' });
+    await userEvent.upload(input, big);
+    expect(await screen.findByText('The file is larger than 1 MB.')).toBeInTheDocument();
+    const posts = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(posts).toEqual([]);
+    expect(screen.queryByRole('button', { name: /Remove upload/ })).not.toBeInTheDocument();
+  });
+
+  it('project editor (new) explains the automatic favicon', async () => {
+    renderAt('/admin/projects/new', '/admin/projects/new', <ProjectEditorPage />);
+    expect(await screen.findByText(/fetched automatically/)).toBeInTheDocument();
   });
 });

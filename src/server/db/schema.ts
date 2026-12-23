@@ -360,3 +360,4 @@ export type IncidentRow = typeof incidents.$inferSelect;
 export type NotificationRow = typeof notifications.$inferSelect;
 export type TechnologyRow = typeof technologies.$inferSelect;
 export type RollupRow = typeof checkRollupsHourly.$inferSelect;
+export type FileRow = typeof files.$inferSelect;

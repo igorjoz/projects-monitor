@@ -15,6 +15,7 @@ import { Select } from '@/components/ui/select';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { GithubSyncNotice, RepoLabel } from './github';
 import { useInvalidateProject, useProject } from './hooks';
+import { LogoSection } from './logo-section';
 import { RepoPicker } from './repo-picker';
 import { TechPicker } from './tech-picker';
 
@@ -301,6 +302,17 @@ function Editor({ initial }: { initial: AdminProjectDto | null }) {
         ) : !isNew && form.repo.trim() ? (
           <p className="text-muted text-xs">The repository is synced after you save.</p>
         ) : null}
+      </Section>
+
+      <Section title="Logo" description="Shown on cards and the public page.">
+        {isNew ? (
+          <p className="text-muted text-sm">
+            The favicon of the app URL is fetched automatically. You can upload a logo after the project is
+            created.
+          </p>
+        ) : (
+          <LogoSection project={initial} />
+        )}
       </Section>
 
       <Section title="Stage">
