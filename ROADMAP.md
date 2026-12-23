@@ -1727,11 +1727,11 @@ The baseline applies to every stage: `npm run typecheck`, `npm run lint` and `np
 - [x] Retention deletes raw checks older than 30 days in batches. Rollups and incidents remain.
 
 ### M8: GitHub
-- [ ] With a valid token, name, description, visibility, default branch and the latest commit (SHA, date, message, author, URL) are stored. Sync runs every 15 min, plus manually.
-- [ ] Overrides survive syncs. "Reset to GitHub value" restores the fetched value.
-- [ ] Unchanged repos return 304 (verified through a stub), and the request counts as success.
-- [ ] 401, 404, 409, 422 and rate-limit responses map to clear UI messages. The last good data is kept, with a stale notice.
-- [ ] The token expiry warning appears when expiry is within 14 days (stubbed header).
+- [x] With a valid token, name, description, visibility, default branch and the latest commit (SHA, date, message, author, URL) are stored. Sync runs every 15 min, plus manually.
+- [x] Overrides survive syncs. "Reset to GitHub value" restores the fetched value.
+- [x] Unchanged repos return 304 (verified through a stub), and the request counts as success.
+- [x] 401, 404, 409, 422 and rate-limit responses map to clear UI messages. The last good data is kept, with a stale notice.
+- [x] The token expiry warning appears when expiry is within 14 days (stubbed header).
 - [ ] The repo picker lists repos accessible to the token. Manual entry and pasting a URL work.
 - [ ] Relative commit time is computed client-side and updates without a reload.
 
