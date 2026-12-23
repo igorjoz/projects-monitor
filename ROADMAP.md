@@ -1663,68 +1663,68 @@ The baseline applies to every stage: `npm run typecheck`, `npm run lint` and `np
 
 ### M0: Scaffold
 - [ ] `npm run dev` serves the SPA on Vite with `/api` proxied. `curl localhost:3000/healthz` returns `200`.
-- [ ] `npm run build && npm start` serves the built SPA from Fastify, and deep links (`/admin/x`) return `index.html`.
+- [x] `npm run build && npm start` serves the built SPA from Fastify, and deep links (`/admin/x`) return `index.html`.
 - [ ] Dark/Light/System toggle works, persists in `localStorage`, and doesn't flash the wrong theme on reload.
-- [ ] Geist and Geist Mono load from our own origin. DevTools network shows no third-party requests.
+- [x] Geist and Geist Mono load from our own origin. DevTools network shows no third-party requests.
 - [ ] Semantic color tokens from DESIGN.md exist in `globals.css`. A sample page shows every token in both themes.
-- [ ] `AGENTS.md` exists.
+- [x] `AGENTS.md` exists.
 
 ### M1: Config & database
-- [ ] The app refuses to start with an invalid or missing `APP_ORIGIN` and prints a helpful error that contains no secret values.
-- [ ] A fresh start creates `monitor.db` with WAL (`PRAGMA journal_mode` → `wal`) and `auto_vacuum=2`, and applies all migrations. A restart is a no-op.
-- [ ] The technology seed is present and idempotent.
-- [ ] `cli db:check` prints the integrity result and table counts.
-- [ ] Logs are JSON, and a test confirms that redaction of `cookie`/`authorization`/`password` works.
+- [x] The app refuses to start with an invalid or missing `APP_ORIGIN` and prints a helpful error that contains no secret values.
+- [x] A fresh start creates `monitor.db` with WAL (`PRAGMA journal_mode` → `wal`) and `auto_vacuum=2`, and applies all migrations. A restart is a no-op.
+- [x] The technology seed is present and idempotent.
+- [x] `cli db:check` prints the integrity result and table counts.
+- [x] Logs are JSON, and a test confirms that redaction of `cookie`/`authorization`/`password` works.
 
 ### M2: Authentication
-- [ ] `cli admin:create` works once and refuses a second time. The password is never accepted as an argument.
-- [ ] Login sets `__Host-pm_session` with HttpOnly, Secure, SameSite=Strict (in production mode). The DB stores only the hash.
-- [ ] Wrong credentials return a generic 401. The 6th failure within 15 min from one IP returns 429 with `Retry-After`.
-- [ ] All `/api/admin/*` routes return 401 without a session (automated route enumeration test).
-- [ ] A mutation without a correct `X-CSRF-Token` or with a foreign `Origin` returns 403.
-- [ ] Sessions expire (idle and absolute) in tests with an injected clock. Logout and `sessions:revoke` invalidate them.
-- [ ] Response headers include the CSP and the other helmet headers.
+- [x] `cli admin:create` works once and refuses a second time. The password is never accepted as an argument.
+- [x] Login sets `__Host-pm_session` with HttpOnly, Secure, SameSite=Strict (in production mode). The DB stores only the hash.
+- [x] Wrong credentials return a generic 401. The 6th failure within 15 min from one IP returns 429 with `Retry-After`.
+- [x] All `/api/admin/*` routes return 401 without a session (automated route enumeration test).
+- [x] A mutation without a correct `X-CSRF-Token` or with a foreign `Origin` returns 403.
+- [x] Sessions expire (idle and absolute) in tests with an injected clock. Logout and `sessions:revoke` invalidate them.
+- [x] Response headers include the CSP and the other helmet headers.
 - [ ] The Login page matches DESIGN.md. After login it redirects to `/admin`, and a deep link survives via `?next=` (same-origin paths only).
 
 ### M3: Projects
-- [ ] A project can be created with only a URL, only a repo (owner/repo stored, sync comes in M8), or only a name. At least one of these is required.
-- [ ] Edit, archive (stage `archived`) and delete (with typed confirmation) work. Delete cascades.
-- [ ] New projects are private (`is_public = false`).
-- [ ] Technologies: seed list, search Simple Icons, create a custom one with or without an icon, assign several to a project in order.
-- [ ] The admin dashboard lists projects as cards with stage and stack.
+- [x] A project can be created with only a URL, only a repo (owner/repo stored, sync comes in M8), or only a name. At least one of these is required.
+- [x] Edit, archive (stage `archived`) and delete (with typed confirmation) work. Delete cascades.
+- [x] New projects are private (`is_public = false`).
+- [x] Technologies: seed list, search Simple Icons, create a custom one with or without an icon, assign several to a project in order.
+- [x] The admin dashboard lists projects as cards with stage and stack.
 
 ### M4: Safe outbound HTTP
-- [ ] Unit tests cover every range in §8.2, including IPv4-mapped IPv6 and numeric host forms.
-- [ ] A redirect to a private IP is blocked at that hop. More than 5 redirects returns `too_many_redirects`.
-- [ ] A DNS rebinding test passes: the connection uses the vetted address.
-- [ ] Timeout, DNS, TLS (self-signed fixture), refused and reset are classified correctly.
-- [ ] `maxBodyBytes` is enforced. With `0`, the body is cancelled. No open handles remain after the tests (Vitest `--detect-open-handles`-style check or a socket count).
+- [x] Unit tests cover every range in §8.2, including IPv4-mapped IPv6 and numeric host forms.
+- [x] A redirect to a private IP is blocked at that hop. More than 5 redirects returns `too_many_redirects`.
+- [x] A DNS rebinding test passes: the connection uses the vetted address.
+- [x] Timeout, DNS, TLS (self-signed fixture), refused and reset are classified correctly.
+- [x] `maxBodyBytes` is enforced. With `0`, the body is cancelled. No open handles remain after the tests (Vitest `--detect-open-handles`-style check or a socket count).
 
 ### M5: Monitoring engine
-- [ ] A project with a URL gets checked about every 60 s. Checks are stored with status, ms, outcome and error kind.
-- [ ] A single failure followed by success creates no incident, and the status never shows `down`.
-- [ ] Two consecutive failures switch the status to `down` about 20 s after the first failure.
-- [ ] Slow responses (above the threshold twice) result in `degraded`.
-- [ ] No overlapping checks of the same project. Concurrency never exceeds `MONITOR_CONCURRENCY` (tested).
-- [ ] Pause → `paused` (no checks). Resume → `pending` → result. A project with no URL → `not_monitored`.
-- [ ] "Check now" returns the result inline and is throttled.
-- [ ] After a container restart, a system gap is recorded when downtime exceeds 120 s, and checks resume with jitter.
+- [x] A project with a URL gets checked about every 60 s. Checks are stored with status, ms, outcome and error kind.
+- [x] A single failure followed by success creates no incident, and the status never shows `down`.
+- [x] Two consecutive failures switch the status to `down` about 20 s after the first failure.
+- [x] Slow responses (above the threshold twice) result in `degraded`.
+- [x] No overlapping checks of the same project. Concurrency never exceeds `MONITOR_CONCURRENCY` (tested).
+- [x] Pause → `paused` (no checks). Resume → `pending` → result. A project with no URL → `not_monitored`.
+- [x] "Check now" returns the result inline and is throttled.
+- [x] After a container restart, a system gap is recorded when downtime exceeds 120 s, and checks resume with jitter.
 
 ### M6: Incidents & notifications
-- [ ] A confirmed outage creates exactly one incident, back-dated to the first failure, and exactly one `down` email.
-- [ ] Recovery resolves the incident and sends exactly one `recovered` email with the duration.
-- [ ] Killing the process between confirmation and send, then restarting, results in at most one `down` email in total. No duplicate rows are created.
-- [ ] With SMTP down, retries follow the backoff. After 6 attempts the notification is `failed`, visible in Incidents, and retryable.
+- [x] A confirmed outage creates exactly one incident, back-dated to the first failure, and exactly one `down` email.
+- [x] Recovery resolves the incident and sends exactly one `recovered` email with the duration.
+- [x] Killing the process between confirmation and send, then restarting, results in at most one `down` email in total. No duplicate rows are created.
+- [x] With SMTP down, retries follow the backoff. After 6 attempts the notification is `failed`, visible in Incidents, and retryable.
 - [ ] The test email endpoint works and reports sanitised errors.
 - [ ] The Incidents page lists active and resolved incidents with cause, start, end, duration and notification status.
 
 ### M7: Statistics & retention
-- [ ] Uptime for 24 h / 7 d / 30 d matches hand-computed fixtures, including gaps, pauses and partial coverage. No data returns `null` ("No data"), never 100%.
+- [x] Uptime for 24 h / 7 d / 30 d matches hand-computed fixtures, including gaps, pauses and partial coverage. No data returns `null` ("No data"), never 100%.
 - [ ] Uptime bars render 48 / 56 / 30 segments with the correct states, including no-data and monitor-offline.
 - [ ] The response-time chart shows avg (with min/max band or p95) and the threshold line. Summary: last, avg, min, max.
-- [ ] The UI labels the metric "HTTP response time" with the explanatory hint.
-- [ ] Rollups catch up after downtime. `rollups:rebuild` reproduces identical values.
-- [ ] Retention deletes raw checks older than 30 days in batches. Rollups and incidents remain.
+- [x] The UI labels the metric "HTTP response time" with the explanatory hint.
+- [x] Rollups catch up after downtime. `rollups:rebuild` reproduces identical values.
+- [x] Retention deletes raw checks older than 30 days in batches. Rollups and incidents remain.
 
 ### M8: GitHub
 - [ ] With a valid token, name, description, visibility, default branch and the latest commit (SHA, date, message, author, URL) are stored. Sync runs every 15 min, plus manually.
