@@ -1,6 +1,9 @@
+import { initialsOf } from '@shared/format';
 import { Box } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
+
+export { initialsOf };
 
 // Initials palette: the only hex values allowed outside globals.css (DESIGN §7.5).
 const INITIALS_PALETTE = [
@@ -11,27 +14,6 @@ const INITIALS_PALETTE = [
   { dark: '#6B4E16', light: '#FDF0D5' },
   { dark: '#6E2E43', light: '#FCE4EA' },
 ];
-
-/** "igorjoz.com", "www.my-app.dev": a single token made of dot-separated labels. */
-const DOMAIN_LIKE = /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u;
-
-export function initialsOf(name: string): string {
-  let source = name.trim();
-  // A domain-like name loses its TLD and a leading "www", so "igorjoz.com" → "I", not "IC".
-  if (DOMAIN_LIKE.test(source)) {
-    const labels = source.split('.');
-    labels.pop();
-    if (labels.length > 1 && labels[0]!.toLowerCase() === 'www') labels.shift();
-    source = labels.join(' ');
-  }
-  const words = source
-    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-    .split(/[\s-]+/)
-    .filter(Boolean);
-  if (words.length === 0) return '?';
-  if (words.length === 1) return words[0]!.slice(0, 1).toUpperCase();
-  return (words[0]![0]! + words[1]![0]!).toUpperCase();
-}
 
 function hash(s: string) {
   let h = 0;

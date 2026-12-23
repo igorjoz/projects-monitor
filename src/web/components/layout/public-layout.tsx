@@ -1,7 +1,9 @@
+import { LogIn } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Wordmark } from '@/components/wordmark';
 
+/** Public chrome (DESIGN §10.1): wordmark · Monitor, theme toggle, a discreet sign-in link, footer credit. */
 export function PublicLayout() {
   return (
     <div className="flex min-h-dvh flex-col">
@@ -11,31 +13,48 @@ export function PublicLayout() {
       >
         Skip to content
       </a>
-      <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between px-4 py-5 sm:px-6">
-        <Wordmark />
-        <nav className="flex items-center gap-1">
-          <a href="https://igorjoz.com" className="rounded-sm px-2 text-muted text-sm hover:text-foreground">
-            igorjoz.com ↗
-          </a>
-          <ThemeToggle />
-        </nav>
+      <header className="border-border border-b">
+        <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex items-center gap-4">
+            <Wordmark />
+            <span aria-hidden className="hidden h-6 w-px bg-border sm:block" />
+            <span className="hidden text-muted text-sm sm:block">Monitor</span>
+          </div>
+          <nav className="flex items-center gap-1" aria-label="Site">
+            <ThemeToggle />
+            <Link
+              to="/login"
+              className="hidden rounded-sm px-2 text-muted text-sm hover:text-foreground sm:inline"
+            >
+              Sign in
+            </Link>
+            <Link
+              to="/login"
+              aria-label="Sign in"
+              className="inline-flex size-10 items-center justify-center rounded-md text-muted hover:text-foreground sm:hidden"
+            >
+              <LogIn className="size-4" aria-hidden />
+            </Link>
+          </nav>
+        </div>
       </header>
-      <main id="main" className="mx-auto w-full max-w-[1200px] flex-1 px-4 sm:px-6">
+      <main id="main" className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-16 sm:px-6">
         <Outlet />
       </main>
-      <footer className="mx-auto mt-16 flex w-full max-w-[1200px] flex-col gap-2 border-border border-t px-4 py-8 text-muted text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <span>
-          Designed &amp; developed by Igor Józefowicz{' '}
-          <a href="https://igorjoz.com" className="text-foreground hover:underline">
-            ↗ igorjoz.com
-          </a>
-        </span>
-        <span className="flex items-center gap-4">
-          <span>Kod, dane i ciekawość.</span>
-          <Link to="/admin" className="text-subtle hover:text-foreground">
-            Admin
-          </Link>
-        </span>
+      <footer className="border-border border-t">
+        <div className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-2 px-4 py-8 text-muted text-sm sm:px-6">
+          <span>
+            Designed &amp; developed by Igor Józefowicz ·{' '}
+            <a
+              href="https://igorjoz.com"
+              target="_blank"
+              rel="noopener"
+              className="rounded-sm text-foreground hover:text-primary"
+            >
+              igorjoz.com ↗
+            </a>
+          </span>
+        </div>
       </footer>
     </div>
   );

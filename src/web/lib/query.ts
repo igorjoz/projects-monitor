@@ -29,7 +29,17 @@ export const qk = {
   system: ['admin', 'system'] as const,
   githubStatus: ['admin', 'github', 'status'] as const,
   githubRepos: ['admin', 'github', 'repos'] as const,
+  publicPreview: (id: number) => ['admin', 'project', id, 'public-preview'] as const,
+  publicProjects: ['public', 'projects'] as const,
+  publicProject: (slug: string) => ['public', 'project', slug] as const,
+  publicUptime: (slug: string, range: Range) => ['public', 'project', slug, 'uptime', range] as const,
+  publicResponseTimes: (slug: string, range: Range) => ['public', 'project', slug, 'rt', range] as const,
+  publicStats: ['public', 'stats'] as const,
+  publicTechnologies: ['public', 'technologies'] as const,
 };
+
+/** The public dashboard refreshes every 60 s (ROADMAP §14.2). */
+export const PUBLIC_POLL_MS = 60_000;
 
 /** Admin data refreshes every 30 s (ROADMAP §14.2). */
 export const ADMIN_POLL_MS = 30_000;

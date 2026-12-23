@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LOGO_MODES, MONITOR_LIMITS, STAGES } from '../constants.js';
+import { LOGO_MODES, MONITOR_LIMITS, STAGES, VISIBILITY_FIELDS, type VisibilityField } from '../constants.js';
 import { normalizeAppUrl, parseGithubRepo, SLUG_PATTERN } from '../url.js';
 
 /** Empty string → null; trims. */
@@ -109,3 +109,22 @@ export const technologyPatchBody = z
   .partial();
 
 export const projectLogoModeBody = z.object({ logoMode: z.enum(LOGO_MODES) });
+
+/** `PUT /projects/:id/visibility`: the master switch and any of the show_* flags (ROADMAP §5.4). */
+export const visibilityBody = z
+  .object({
+    isPublic: z.boolean(),
+    ...(Object.fromEntries(VISIBILITY_FIELDS.map((f) => [f, z.boolean()])) as Record<
+      VisibilityField,
+      z.ZodBoolean
+    >),
+  })
+  .partial()
+  .strict();
+export type VisibilityBody = z.infer<typeof visibilityBody>;
+
+/** `POST /projects/:id/public-preview`: unsaved flags and overrides. Nothing is persisted (§7.2). */
+export const publicPreviewBody = visibilityBody
+  .extend({ nameOverride: optionalText(120), descriptionOverride: optionalText(1000) })
+  .partial()
+  .strict();

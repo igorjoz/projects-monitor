@@ -1,12 +1,15 @@
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { MonitorStatus, Stage } from '../../../shared/constants.js';
+import { VISIBILITY_FIELDS } from '../../../shared/constants.js';
 import {
   projectCreateBody,
   projectGithubBody,
   projectPatchBody,
   projectTechnologiesBody,
+  publicPreviewBody,
+  visibilityBody,
 } from '../../../shared/schemas/project.js';
-import type { AdminProjectDto } from '../../../shared/types.js';
+import type { AdminProjectDto, PublicPreviewDto } from '../../../shared/types.js';
 import { hostnameOf, slugify } from '../../../shared/url.js';
 import type { AppContext } from '../../context.js';
 import type { Db } from '../../db/client.js';
@@ -14,7 +17,14 @@ import { githubRepos, projects, projectTechnologies, technologies } from '../../
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
 import { uptime7d } from '../monitoring/stats-repo.js';
-import { loadAggregate, loadAggregates, toAdminProjectDto } from './repo.js';
+import {
+  publicWarnings,
+  repoIsPublic,
+  statsInput,
+  toPublicProjectCard,
+  toPublicProjectDetail,
+} from './public-dto.js';
+import { loadAggregate, loadAggregates, type ProjectAggregate, toAdminProjectDto } from './repo.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -310,5 +320,48 @@ export class ProjectsService {
       tx.update(projects).set({ updatedAt: this.ctx.clock.now() }).where(eq(projects.id, id)).run();
     });
     return this.getDto(id);
+  }
+
+  // ─── Visibility (ROADMAP §7) ─────────────────────────────────────────────
+
+  private previewOf(a: ProjectAggregate): PublicPreviewDto {
+    const stats = statsInput(this.db, a.project, this.ctx.clock.now());
+    return {
+      card: toPublicProjectCard(a, stats),
+      detail: toPublicProjectDetail(a, stats),
+      warnings: publicWarnings(a),
+    };
+  }
+
+  /** `PUT /projects/:id/visibility`. Returns the new public preview. */
+  setVisibility(id: number, input: unknown): PublicPreviewDto {
+    const body = parse(visibilityBody, input);
+    const a = loadAggregate(this.db, id);
+    if (!a) throw notFound();
+    // A private or not yet synced repository is never linked publicly (§7.3).
+    if (body.showRepoLink && !repoIsPublic(a)) {
+      throw badRequest('The repository is private, so it cannot be linked publicly.', {
+        showRepoLink: 'Repository is private.',
+      });
+    }
+    const set: Partial<Record<(typeof VISIBILITY_FIELDS)[number] | 'isPublic', boolean>> = {};
+    for (const k of ['isPublic', ...VISIBILITY_FIELDS] as const) if (body[k] !== undefined) set[k] = body[k];
+    this.db
+      .update(projects)
+      .set({ ...set, updatedAt: this.ctx.clock.now() })
+      .where(eq(projects.id, id))
+      .run();
+    return this.previewOf(loadAggregate(this.db, id)!);
+  }
+
+  /** The public card exactly as visitors see it, optionally with unsaved candidate values merged in. */
+  preview(id: number, candidate?: unknown): PublicPreviewDto {
+    const a = loadAggregate(this.db, id);
+    if (!a) throw notFound();
+    if (candidate === undefined) return this.previewOf(a);
+    const c = parse(publicPreviewBody, candidate);
+    const merged = Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined));
+    // In memory only: the same builder runs on a merged copy, nothing is persisted (§7.2).
+    return this.previewOf({ ...a, project: { ...a.project, ...merged } });
   }
 }

@@ -25,6 +25,7 @@ import { ResponseTimeChart } from '@/components/charts/response-time-chart';
 import { Sparkline } from '@/components/charts/sparkline';
 import { UptimeBar, UptimeLegend } from '@/components/charts/uptime-bar';
 import { LogoAvatar } from '@/components/logo-avatar';
+import { RangeTabs } from '@/components/range-tabs';
 import { RelativeTime } from '@/components/relative-time';
 import { StageBadge } from '@/components/stage-badge';
 import { ErrorState } from '@/components/states';
@@ -49,7 +50,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/menu';
 import { Skeleton } from '@/components/ui/misc';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { qk } from '@/lib/query';
 import { untilTime } from '@/lib/relative-time';
@@ -67,20 +67,6 @@ import {
   useUptime,
 } from './hooks';
 import { IncidentRow } from './incident-list';
-
-function RangeTabs({ value, onChange }: { value: Range; onChange(r: Range): void }) {
-  return (
-    <Tabs value={value} onValueChange={(v) => onChange(v as Range)}>
-      <TabsList aria-label="Range">
-        {RANGES.map((r) => (
-          <TabsTrigger key={r} value={r}>
-            {r}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
-  );
-}
 
 export function ProjectDetailsPage() {
   const id = Number(useParams().id);

@@ -531,6 +531,11 @@ The wireframes show structure, not exact pixels. All views are responsive (§13)
 - **Grid:**
   - Ordered by `sort_order`, with the featured card first (§6.4).
   - Filtering re-flows the grid with no animation beyond a 150 ms opacity fade.
+- **Implementation notes (M10):**
+  - The footer carries the credit and the `igorjoz.com ↗` link; the GitHub/LinkedIn icons are left out until the profile URLs are confirmed.
+  - The featured card also shows the last commit message (when exposed); other cards show it only on the project page.
+  - A stat card's value for "Last commit" uses a smaller size (`text-xl`/`2xl`) so the relative time fits.
+  - The filter row is a horizontal scroll row on all widths below `sm`; the tech filter is a popover with a checklist.
 - **Public Project page (`/p/:slug`):**
   - Back link "← All projects".
   - A large header: logo 72, name `h1`, stage, status, description and stack (full list).
@@ -685,7 +690,9 @@ The wireframes show structure, not exact pixels. All views are responsive (§13)
   - Private-repo rules (ROADMAP §7.3): "Repository link" is disabled with the hint "Repository is private". "Last commit message" shows a `warning` hint when enabled.
 - **Preview:**
   - sticky on `lg`
-  - on mobile, a "Preview" button opens a bottom sheet
+  - below `lg`, it sits after the sections (inline, not a bottom sheet, in the MVP)
+  - it renders the same `PublicProjectCard` component as the public page, from the server-built DTO
+  - on a new project, the preview and the Visibility section only explain that projects start private
   - updates as the form changes (debounced 300 ms) through `POST …/public-preview`
   - warnings are listed under the card
 - **Save:**

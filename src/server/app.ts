@@ -18,6 +18,7 @@ import { adminIncidentRoutes } from './modules/incidents/routes.js';
 import { adminLogoRoutes, logoRoutes } from './modules/logos/routes.js';
 import { adminMonitoringRoutes } from './modules/monitoring/routes.js';
 import { adminProjectRoutes } from './modules/projects/routes.admin.js';
+import { publicRoutes } from './modules/public/routes.js';
 import { healthStatus } from './modules/system/health.js';
 import { adminSystemRoutes } from './modules/system/routes.js';
 import { adminTechnologyRoutes } from './modules/technologies/routes.js';
@@ -144,6 +145,8 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions = {}): Pro
     },
     { prefix: '/api/admin' },
   );
+
+  await app.register((instance) => publicRoutes(instance, ctx), { prefix: '/api/public' });
 
   // Logos are served by an access-checked route; there is no static uploads directory (ROADMAP §11.6).
   await app.register((instance) => logoRoutes(instance, ctx), { prefix: '/api' });

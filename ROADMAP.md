@@ -645,12 +645,13 @@ PublicProjectCard = {
   slug: string
   name?: string                 // show_name
   description?: string          // show_description
-  logo?: { url: string } | { initials: string }   // show_logo (initials always derivable when name shown)
+  logo?: { url?: string; initials?: string }      // show_logo; exactly one key. Initials only when the name is shown
   appUrl?: string               // show_app_url
   stage?: Stage                 // show_stage
   technologies?: { slug: string; name: string; iconPath?: string; hex?: string }[]  // show_stack
   status?: 'operational'|'degraded'|'down'|'pending'|'paused'|'not_monitored'      // show_status
   uptime30d?: number | null     // show_uptime; null = no data
+  uptimeDays?: PublicBarState[] // show_uptime; 30 daily states, oldest first (mini bar on cards)
   lastResponseMs?: number|null  // show_response_time
   lastCommitAt?: number         // show_last_commit_time
   lastCommitMessage?: string    // show_last_commit_message (+ private-repo rule §7.3)
@@ -660,13 +661,21 @@ PublicProjectDetail = PublicProjectCard & {
   uptime?: { '24h': number|null; '7d': number|null; '30d': number|null }  // show_uptime
   responseStats24h?: { avgMs: number|null; minMs: number|null; maxMs: number|null } // show_response_time
 }
-PublicUptime = { range; percent: number|null; coverage: number; segments: { start: number; end: number; state: SegmentState }[] }
+PublicUptime = { range; percent: number|null; coverage: number; segments: { start: number; end: number; state: PublicBarState }[] }
+// PublicBarState = SegmentState | 'before' (no-data segment that ends before the first check, resolved on the server)
 PublicResponseSeries = { range; points: { t: number; avgMs: number|null }[] }  // bucketed only; no raw checks, no threshold
 PublicStats = { projectCount: number; byStage: Partial<Record<Stage, number>>;
                 technologyCount: number;
                 statusCounts?: { operational: number; degraded: number; down: number } // only over projects with show_status
                 lastCommitAt?: number }                                                // max over projects with show_last_commit_time
 ```
+
+Implementation notes (M10):
+- `logo` is one strict object rather than a union: with `anyOf`, fast-json-stringify answers 500 on an unexpected key instead of dropping it.
+- Response schemas are generated from the Zod schemas (`responseSchema()` → JSON Schema draft-07, `additionalProperties: false`), so the serializer drops anything the builder might add (tested).
+- Monitoring fields (`status` aside) are omitted for projects without an app URL. `status` is then `not_monitored`.
+- Stage and technology filters run in the browser over `GET /api/public/projects`; a hidden stage or stack never matches a filter.
+- Public 404s keep `Cache-Control: no-store`; only 200s get `public, max-age=30`.
 
 When the name is hidden, `name` is omitted and the frontend shows "Unnamed project". When `show_name` is false the logo falls back to a neutral glyph, not initials, because initials would leak the name. The public uptime response never includes incident causes, HTTP codes or error details.
 
@@ -701,9 +710,9 @@ Every route requires a valid session (`401 { code: 'unauthenticated' }` otherwis
 | `DELETE /api/admin/projects/:id` | Hard delete, cascading to checks, rollups, incidents, notifications and files on disk. The UI confirms by asking for the project name to be typed. |
 | `PUT /api/admin/projects/:id/github` | Set or replace the repo `{ owner, repo, branchOverride? }`. Clears fetched data and runs a sync. `DELETE` on the same path unlinks the repo. |
 | `PUT /api/admin/projects/:id/technologies` | `{ technologyIds: number[] }` (ordered). |
-| `PUT /api/admin/projects/:id/visibility` | `{ isPublic, show_*... }`. Returns the new public preview. |
+| `PUT /api/admin/projects/:id/visibility` | `{ isPublic?, showLogo?, … }` (camelCase, any subset; the editor sends only changed keys). Returns the new public preview. `showRepoLink: true` is rejected (`400`, field `showRepoLink`) unless the repository is confirmed public (§7.3). |
 | `GET /api/admin/projects/:id/public-preview` | `{ card: PublicProjectCard \| null, detail: PublicProjectDetail \| null, warnings: string[] }`. Built with the **same** function as the public API (§7.2). `null` when the project is private, with the warning "This project is private." |
-| `POST /api/admin/projects/:id/public-preview` | Body: candidate (unsaved) visibility flags and overrides. Same response as above, computed from a merged in-memory copy. Persists nothing (§7.2). |
+| `POST /api/admin/projects/:id/public-preview` | Body: candidate (unsaved) `{ isPublic?, show*?, nameOverride?, descriptionOverride? }` (strict). Same response as above, computed from a merged in-memory copy. Persists nothing (§7.2). Warnings: private project; private-repo name/description used as the public fallback; private-repo commit message; hidden name ("Unnamed project"). |
 | `POST /api/admin/projects/:id/check` | Runs a check now and returns the `Check` result plus the new state. Throttled to one per 10 s per project (`429 { code: 'too_many_requests' }`). |
 | `POST /api/admin/projects/:id/sync` | Runs a GitHub sync now and returns the sync state. Throttled to one per 10 s. |
 | `POST /api/admin/projects/:id/monitoring/pause` · `/resume` | Pause or resume (§8.7). |
@@ -834,9 +843,11 @@ Set via `@fastify/helmet`:
 `src/server/modules/projects/public-dto.ts`:
 
 ```ts
-export function toPublicProjectCard(p: ProjectAggregate): PublicProjectCard | null
+export function toPublicProjectCard(p: ProjectAggregate, stats: PublicStatsInput): PublicProjectCard | null
 export function toPublicProjectDetail(p: ProjectAggregate, stats: PublicStatsInput): PublicProjectDetail | null
 ```
+
+`PublicStatsInput` (`statsInput(db, project, now)`) computes uptime and response figures lazily and memoised, so a flag that is off costs no query.
 
 - Returns `null` when `!p.isPublic`. Callers translate `null` into 404.
 - Every field is guarded by its `show_*` flag plus the rules in §7.3.
@@ -867,7 +878,7 @@ When a repo changes from public to private on GitHub, the next sync updates `is_
 
 `GET /api/public/stats` is computed with SQL restricted to `is_public = 1`:
 
-- `projectCount`, `byStage`: public projects with `show_stage` (`byStage` counts only those).
+- `projectCount`: all public projects (the cards are listed anyway). `byStage`: only public projects with `show_stage`.
 - `technologyCount`: distinct technologies over public projects with `show_stack`.
 - `statusCounts`: only over public projects with `show_status` **and** a monitored URL.
 - `lastCommitAt`: max over public projects with `show_last_commit_time`.
@@ -1283,7 +1294,7 @@ Implementation rule: Tailwind 4 `@theme` tokens in `src/web/styles/globals.css` 
 | Path | View | Access |
 |---|---|---|
 | `/` | Public Dashboard | public |
-| `/p/:slug` | Public Project page (detail of a public card) | public |
+| `/p/:slug` | Public Project page (detail of a public card), lazy-loaded so the home chunk carries no Recharts | public |
 | `/login` | Login | public (redirects to `/admin` if logged in) |
 | `/admin` | Admin Dashboard | admin |
 | `/admin/projects/new` | Project Editor (create) | admin |
@@ -1750,14 +1761,14 @@ The baseline applies to every stage: `npm run typecheck`, `npm run lint` and `np
 - [x] A private project's logo URL returns 404 without a session and 200 with one. No uploads directory is reachable statically.
 
 ### M10: Visibility & public dashboard
-- [ ] With no public projects, `/` shows the hero and an empty state, and the stats show zero. No private data appears anywhere in the network responses.
-- [ ] Each `show_*` flag hides its field in `/api/public/*` responses (leakage-matrix test) and in the UI.
-- [ ] Private-repo rules: the repo link can't be enabled. The commit message needs an explicit toggle with a warning. Commit time is allowed.
-- [ ] Unknown and private slugs return an identical 404 on all public routes.
-- [ ] Public stats are unaffected by private projects (test).
-- [ ] The editor's live preview matches the public card exactly. It uses the same server builder.
-- [ ] Filters by stage and technology work and are reflected in the URL query.
-- [ ] Footer: "Designed & developed by Igor Józefowicz" with a link to igorjoz.com. There is a discreet sign-in link.
+- [x] With no public projects, `/` shows the hero and an empty state, and the stats show zero. No private data appears anywhere in the network responses.
+- [x] Each `show_*` flag hides its field in `/api/public/*` responses (leakage-matrix test) and in the UI.
+- [x] Private-repo rules: the repo link can't be enabled. The commit message needs an explicit toggle with a warning. Commit time is allowed.
+- [x] Unknown and private slugs return an identical 404 on all public routes.
+- [x] Public stats are unaffected by private projects (test).
+- [x] The editor's live preview matches the public card exactly. It uses the same server builder.
+- [x] Filters by stage and technology work and are reflected in the URL query.
+- [x] Footer: "Designed & developed by Igor Józefowicz" with a link to igorjoz.com. There is a discreet sign-in link.
 
 ### M11: Admin dashboard
 - [ ] Summary stats (operational/degraded/down/not monitored), active incidents, recent GitHub activity, and monitor freshness, which shows a warning when the last tick is over 90 s old.

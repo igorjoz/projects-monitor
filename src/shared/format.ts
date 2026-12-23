@@ -37,3 +37,25 @@ export function formatUptime(ratio: number | null | undefined): string {
 export function formatCoverage(ratio: number): string {
   return `${Math.round(ratio * 100)}%`;
 }
+
+// Initials fallback (ROADMAP §11.4, DESIGN §7.5). Shared: the public DTO sends them as `logo.initials`.
+/** "igorjoz.com", "www.my-app.dev": a single token made of dot-separated labels. */
+const DOMAIN_LIKE = /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u;
+
+export function initialsOf(name: string): string {
+  let source = name.trim();
+  // A domain-like name loses its TLD and a leading "www", so "igorjoz.com" → "I", not "IC".
+  if (DOMAIN_LIKE.test(source)) {
+    const labels = source.split('.');
+    labels.pop();
+    if (labels.length > 1 && labels[0]!.toLowerCase() === 'www') labels.shift();
+    source = labels.join(' ');
+  }
+  const words = source
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .split(/[\s-]+/)
+    .filter(Boolean);
+  if (words.length === 0) return '?';
+  if (words.length === 1) return words[0]!.slice(0, 1).toUpperCase();
+  return (words[0]![0]! + words[1]![0]!).toUpperCase();
+}

@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import { VISIBILITY_FIELDS, type VisibilityField } from '../../../shared/constants.js';
 import type { AdminProjectDto, GithubDto, MonitorStateDto, TechnologyDto } from '../../../shared/types.js';
 import type { Db } from '../../db/client.js';
@@ -37,14 +37,18 @@ export function toTechnologyDto(t: TechnologyRow): TechnologyDto {
   };
 }
 
-/** Loads projects with their GitHub repo, monitor state and ordered technologies. */
-export function loadAggregates(db: Db, ids?: number[]): ProjectAggregate[] {
+/**
+ * Loads projects with their GitHub repo, monitor state and ordered technologies.
+ * `where` narrows the project rows in SQL (the public routes pass `is_public = 1`).
+ */
+export function loadAggregates(db: Db, ids?: number[], where?: SQL): ProjectAggregate[] {
   const base = db
     .select({ project: projects, github: githubRepos, state: monitorState })
     .from(projects)
     .leftJoin(githubRepos, eq(githubRepos.projectId, projects.id))
     .leftJoin(monitorState, eq(monitorState.projectId, projects.id));
-  const rows = (ids ? base.where(inArray(projects.id, ids)) : base)
+  const conds = [ids ? inArray(projects.id, ids) : undefined, where].filter((c): c is SQL => Boolean(c));
+  const rows = (conds.length ? base.where(conds.length === 1 ? conds[0] : and(...conds)) : base)
     .orderBy(asc(projects.sortOrder), asc(projects.id))
     .all();
   if (rows.length === 0) return [];

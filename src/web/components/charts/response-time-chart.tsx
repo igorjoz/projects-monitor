@@ -1,6 +1,5 @@
 import type { Range } from '@shared/constants';
 import { formatMs } from '@shared/format';
-import type { ResponseSeriesDto } from '@shared/types';
 import { ArrowUp } from 'lucide-react';
 import { useMemo } from 'react';
 import {
@@ -16,6 +15,19 @@ import {
 } from 'recharts';
 import { Skeleton } from '@/components/ui/misc';
 import { formatAbsolute, formatClock, formatDate, formatWeekday } from '@/lib/relative-time';
+
+/** Admin series carry min/max, failures and the threshold; public series only the average (DESIGN §8.1). */
+export interface ChartSeries {
+  range: Range;
+  thresholdMs?: number;
+  points: {
+    t: number;
+    avgMs: number | null;
+    minMs?: number | null;
+    maxMs?: number | null;
+    failCount?: number;
+  }[];
+}
 
 const tickFormatter = (range: Range) => (t: number) =>
   range === '24h' ? formatClock(t) : range === '7d' ? formatWeekday(t) : formatDate(t);
@@ -79,7 +91,7 @@ export function ResponseTimeChart({
   data,
   height = 220,
 }: {
-  data: ResponseSeriesDto | undefined;
+  data: ChartSeries | undefined;
   height?: number;
 }) {
   const rows = useMemo<Row[]>(
@@ -87,8 +99,8 @@ export function ResponseTimeChart({
       (data?.points ?? []).map((p) => ({
         t: p.t,
         avg: p.avgMs,
-        band: p.minMs !== null && p.maxMs !== null ? [p.minMs, p.maxMs] : null,
-        fail: p.failCount,
+        band: p.minMs != null && p.maxMs != null ? [p.minMs, p.maxMs] : null,
+        fail: p.failCount ?? 0,
       })),
     [data],
   );
@@ -105,9 +117,10 @@ export function ResponseTimeChart({
       </div>
     );
   }
-  const showThreshold = thresholdInScale(dataMax, data.thresholdMs);
-  const ticks = niceTicks(showThreshold ? Math.max(dataMax, data.thresholdMs) : dataMax);
-  const thresholdLabel = `Degraded > ${formatMs(data.thresholdMs)}`;
+  const threshold = data.thresholdMs;
+  const showThreshold = threshold !== undefined && thresholdInScale(dataMax, threshold);
+  const ticks = niceTicks(showThreshold ? Math.max(dataMax, threshold) : dataMax);
+  const thresholdLabel = threshold !== undefined ? `Degraded > ${formatMs(threshold)}` : '';
   return (
     <div
       style={{ height }}
@@ -115,7 +128,7 @@ export function ResponseTimeChart({
       role="img"
       aria-label={`HTTP response time, ${data.range}`}
     >
-      {showThreshold ? null : (
+      {showThreshold || threshold === undefined ? null : (
         <span className="pointer-events-none absolute top-0 right-2 z-10 inline-flex items-center gap-1 font-mono text-[11px] text-chart-threshold tnum">
           {thresholdLabel} <ArrowUp className="size-3" aria-hidden />
         </span>
@@ -178,7 +191,7 @@ export function ResponseTimeChart({
           />
           {showThreshold ? (
             <ReferenceLine
-              y={data.thresholdMs}
+              y={threshold}
               stroke="var(--chart-threshold)"
               strokeDasharray="4 4"
               ifOverflow="discard"

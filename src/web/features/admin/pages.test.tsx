@@ -149,7 +149,22 @@ const githubProject: AdminProjectDto = {
   },
 };
 
+const previewCard = {
+  slug: 'globemory',
+  name: 'Preview Name From Server',
+  stage: 'production',
+  status: 'down',
+};
+
 const ROUTES: [RegExp, unknown][] = [
+  [
+    /\/public-preview$/,
+    {
+      card: previewCard,
+      detail: previewCard,
+      warnings: ['Commit messages from private repositories may reveal internal details.'],
+    },
+  ],
   [/\/api\/admin\/projects\/2$/, githubProject],
   [
     /\/api\/admin\/github\/status$/,
@@ -295,13 +310,32 @@ describe('admin pages render with API data', () => {
     const big = new File([new Uint8Array(1024 * 1024 + 1)], 'big.png', { type: 'image/png' });
     await userEvent.upload(input, big);
     expect(await screen.findByText('The file is larger than 1 MB.')).toBeInTheDocument();
-    const posts = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST');
-    expect(posts).toEqual([]);
+    const uploads = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url, init]) => init?.method === 'POST' && String(url).endsWith('/logo'));
+    expect(uploads).toEqual([]);
     expect(screen.queryByRole('button', { name: /Remove upload/ })).not.toBeInTheDocument();
   });
 
   it('project editor (new) explains the automatic favicon', async () => {
     renderAt('/admin/projects/new', '/admin/projects/new', <ProjectEditorPage />);
     expect(await screen.findByText(/fetched automatically/)).toBeInTheDocument();
+  });
+
+  it('project editor: visibility flags, private-repo rules and the server-built preview', async () => {
+    renderAt('/admin/projects/2/edit', '/admin/projects/:id/edit', <ProjectEditorPage />);
+    expect(await screen.findByRole('switch', { name: 'Public' })).toBeInTheDocument();
+    // The repository is private: the link flag is disabled with an explanation.
+    expect(screen.getByRole('checkbox', { name: 'Repository link' })).toBeDisabled();
+    expect(screen.getByText('Repository is private.')).toBeInTheDocument();
+    // The preview renders the card the server built, plus its warnings.
+    expect(await screen.findByText('Preview Name From Server')).toBeInTheDocument();
+    expect(
+      screen.getByText('Commit messages from private repositories may reveal internal details.'),
+    ).toBeInTheDocument();
+    const call = vi
+      .mocked(fetch)
+      .mock.calls.find(([url, init]) => String(url).endsWith('/public-preview') && init?.method === 'POST');
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ isPublic: false, showRepoLink: false });
   });
 });

@@ -274,3 +274,10 @@ export interface SimpleIconHit {
   hex: string;
   path: string;
 }
+
+/** `GET|POST /api/admin/projects/:id/public-preview` (ROADMAP §5.4): the same builder as the public API. */
+export interface PublicPreviewDto {
+  card: import('./schemas/public.js').PublicProjectCard | null;
+  detail: import('./schemas/public.js').PublicProjectDetail | null;
+  warnings: string[];
+}

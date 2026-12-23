@@ -38,5 +38,15 @@ export async function adminProjectRoutes(app: FastifyInstance, ctx: AppContext) 
 
   app.put('/projects/:id/github', async (req) => svc.setGithub(parse(idParam, req.params).id, req.body));
 
+  app.put('/projects/:id/visibility', async (req) =>
+    svc.setVisibility(parse(idParam, req.params).id, req.body),
+  );
+
+  app.get('/projects/:id/public-preview', async (req) => svc.preview(parse(idParam, req.params).id));
+
+  app.post('/projects/:id/public-preview', async (req) =>
+    svc.preview(parse(idParam, req.params).id, req.body ?? {}),
+  );
+
   app.delete('/projects/:id/github', async (req) => svc.unlinkGithub(parse(idParam, req.params).id));
 }

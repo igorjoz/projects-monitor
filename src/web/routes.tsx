@@ -9,6 +9,11 @@ export const router = createBrowserRouter([
     element: <PublicLayout />,
     children: [
       { path: '/', element: <HomePage /> },
+      {
+        // Charts live here; the home page stays in the main chunk without Recharts.
+        path: '/p/:slug',
+        lazy: async () => ({ Component: (await import('@/features/public/project-page')).PublicProjectPage }),
+      },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
