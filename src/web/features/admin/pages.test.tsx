@@ -50,6 +50,7 @@ const project: AdminProjectDto = {
   ],
   visibility: {} as AdminProjectDto['visibility'],
   uptime7d: 0.9871,
+  uptime30d: null,
   createdAt: NOW,
   updatedAt: NOW,
 };
@@ -66,7 +67,18 @@ const overview: OverviewDto = {
     archived: 0,
   },
   activeIncidents: [],
-  recentCommits: [],
+  recentCommits: [
+    {
+      projectId: 2,
+      projectName: 'globemory-web-app',
+      logoMode: 'auto',
+      logoUrl: null,
+      projectSlug: 'globemory',
+      sha: 'a1b2c3d4e5f6',
+      at: NOW - 2 * 3_600_000,
+      message: 'Fix offline sync race',
+    },
+  ],
   monitor: { lastTickAt: NOW, jobsEnabled: true },
   github: { configured: true, tokenExpiresAt: NOW + 5 * 86_400_000 - 3_600_000, lastAuthErrorAt: null },
   smtp: { configured: true },
@@ -179,7 +191,7 @@ const ROUTES: [RegExp, unknown][] = [
     },
   ],
   [/\/api\/admin\/overview$/, overview],
-  [/\/api\/admin\/projects\?/, { items: [project, githubProject] }],
+  [/\/api\/admin\/projects(\?|$)/, { items: [project, githubProject] }],
   [/\/api\/admin\/projects\/1$/, project],
   [/\/uptime\?range=7d/, { ...uptime, range: '7d', percent: 0.99 }],
   [/\/uptime\?range=30d/, { ...uptime, range: '30d', percent: 0.98 }],
@@ -191,6 +203,10 @@ const ROUTES: [RegExp, unknown][] = [
 ];
 
 beforeAll(() => {
+  // Radix Select scrolls the selected option into view and captures the pointer.
+  Element.prototype.scrollIntoView ??= () => {};
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => {};
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -204,7 +220,7 @@ beforeAll(() => {
   })) as unknown as typeof window.matchMedia;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, _init?: RequestInit) => {
       const hit = ROUTES.find(([re]) => re.test(url));
       return new Response(JSON.stringify(hit ? hit[1] : { error: { code: 'not_found', message: 'nf' } }), {
         status: hit ? 200 : 404,
@@ -237,8 +253,64 @@ describe('admin pages render with API data', () => {
     expect(screen.getAllByText('Down').length).toBeGreaterThan(0);
     expect(screen.getAllByText('98.71%').length).toBeGreaterThan(0);
     expect(await screen.findByText(/The GitHub token expires in 5 days/)).toBeInTheDocument();
-    expect(screen.getByText('2 hours ago')).toBeInTheDocument();
+    expect(screen.getAllByText('2 hours ago').length).toBeGreaterThan(0);
     expect(screen.getByText(/GitHub sync failed · rate limited/)).toBeInTheDocument();
+    // M11 panels: no active incidents, recent commits across projects.
+    expect(screen.getByText('No active incidents')).toBeInTheDocument();
+    expect(screen.getByText('Fix offline sync race')).toBeInTheDocument();
+  });
+
+  it('dashboard: stat cards and filters go to the server through the URL', async () => {
+    const user = userEvent.setup();
+    renderAt('/admin', '/admin', <DashboardPage />);
+    await screen.findByText('Example App');
+    await user.click(screen.getByRole('button', { name: /^Down/ }));
+    const listUrls = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([u]) => String(u))
+        .filter((u) => u.startsWith('/api/admin/projects'));
+    await vi.waitFor(() => expect(listUrls().some((u) => u.includes('status=down'))).toBe(true));
+    expect(screen.getByRole('button', { name: /^Down/ })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('combobox', { name: 'Sort projects' }));
+    await user.click(await screen.findByRole('option', { name: 'Sort: Uptime 30d' }));
+    await vi.waitFor(() => expect(listUrls().some((u) => u.includes('sort=uptime30d'))).toBe(true));
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'glob');
+    await vi.waitFor(() => expect(listUrls().some((u) => u.includes('q=glob'))).toBe(true));
+    // Typing is debounced: no request per keystroke.
+    expect(listUrls().some((u) => /q=g(&|$)/.test(u))).toBe(false);
+  });
+
+  it('dashboard: table view is remembered and quick edit toggles Public in place', async () => {
+    localStorage.removeItem('pm-dashboard-view');
+    const user = userEvent.setup();
+    const { unmount } = renderAt('/admin', '/admin', <DashboardPage />);
+    await screen.findByText('Example App');
+    await user.click(screen.getByRole('button', { name: 'Table view' }));
+    expect(screen.getByRole('columnheader', { name: 'Uptime 7d' })).toBeInTheDocument();
+    expect(localStorage.getItem('pm-dashboard-view')).toBe('table');
+    unmount();
+
+    renderAt('/admin', '/admin', <DashboardPage />);
+    expect(await screen.findByRole('columnheader', { name: 'Last check' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Quick edit Example App' }));
+    expect(await screen.findByRole('link', { name: /Open full editor/ })).toHaveAttribute(
+      'href',
+      '/admin/projects/1/edit',
+    );
+    await user.click(screen.getByRole('switch', { name: 'Public' }));
+    await vi.waitFor(() =>
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.some(
+            ([u, init]) => String(u) === '/api/admin/projects/1/visibility' && init?.method === 'PUT',
+          ),
+      ).toBe(true),
+    );
+    localStorage.removeItem('pm-dashboard-view');
   });
 
   it('project details: GitHub panel with last commit and stale notice', async () => {

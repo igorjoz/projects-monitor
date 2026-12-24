@@ -697,13 +697,13 @@ Every route requires a valid session (`401 { code: 'unauthenticated' }` otherwis
 | Method & path | Purpose |
 |---|---|
 | `GET /api/admin/overview` | Counts by status, active incidents (list), last 5 commits across projects, monitor freshness (`lastTickAt`), GitHub token status (`{ configured, tokenExpiresAt, lastAuthErrorAt }`, read from `app_kv`, so no GitHub request), SMTP configured flag. |
-| `GET /api/admin/system` | Jobs (`lastStartedAt`, `lastFinishedAt`, `lastError`), DB size, WAL size, row counts, `system_gaps` (last 10), heartbeat configured, app version (git SHA baked at build). |
+| `GET /api/admin/system` | Jobs (`lastStartedAt`, `lastFinishedAt`, `lastError`), DB size, WAL size, row counts, `system_gaps` (last 10), heartbeat configured, app version (git SHA baked at build), and `monitor: { lastTickAt, tickLagMs, checksPerMinute, inFlight }`. **Tick lag** is how overdue the most overdue active check is (`now − min(next_check_at)` over unpaused, monitored projects, floored at 0; `null` with nothing monitored). **Checks per minute** is averaged over the last 10 minutes. |
 
 **Projects**
 
 | Method & path | Purpose |
 |---|---|
-| `GET /api/admin/projects?q=&stage=&status=&tech=&visibility=&sort=&includeArchived=` | List with full admin card data. Filtering is done server-side. |
+| `GET /api/admin/projects?q=&stage=&status=&tech=&visibility=&sort=&includeArchived=` | List with full admin card data (including `uptime7d` and `uptime30d`). Filtering and sorting are done server-side. `q` matches name, slug, app URL and `owner/repo`. `stage`, `status` and `visibility` (`public`/`private`) take comma-separated values, OR-ed. `tech` takes comma-separated technology slugs, and a project must use **all** of them. `sort` is `name` (A→Z), `status` (worst first: down, degraded, pending, operational, paused, not monitored), `lastCommit` (newest first), `uptime30d` (lowest first) or `created` (newest first); unknown values are nulls-last and ties fall back to the name. Without `sort`, the stored order is kept. Archived projects are hidden unless `includeArchived=true` or a `stage` filter is given. Unknown enum values answer `400`. |
 | `POST /api/admin/projects` | Create. Body: `{ nameOverride?, descriptionOverride?, appUrl?, github?: { owner, repo, branchOverride? }, stage?, technologyIds?, publicSlug? }`. A URL **or** a repo **or** a name is required. Triggers an immediate GitHub sync and favicon fetch (async). Returns `201 AdminProjectDetail`. |
 | `GET /api/admin/projects/:id` | `AdminProjectDetail`: all fields, fetched vs. override values, monitor state, GitHub sync state, visibility flags. |
 | `PATCH /api/admin/projects/:id` | Partial update of basic fields, monitoring config and stage. `nameOverride: null` / `descriptionOverride: null` **restores the GitHub value**. Changing `appUrl` closes any open incident (resolved with `cause` unchanged and a note), resets `monitor_state`, and schedules a check. Setting stage `archived` pauses monitoring; leaving `archived` resumes it. |
@@ -1771,10 +1771,10 @@ The baseline applies to every stage: `npm run typecheck`, `npm run lint` and `np
 - [x] Footer: "Designed & developed by Igor Józefowicz" with a link to igorjoz.com. There is a discreet sign-in link.
 
 ### M11: Admin dashboard
-- [ ] Summary stats (operational/degraded/down/not monitored), active incidents, recent GitHub activity, and monitor freshness, which shows a warning when the last tick is over 90 s old.
-- [ ] Grid and table views, search by name/slug/repo, filters (stage, status, visibility, tech), sorting (name, status, last commit, uptime 30 d, created).
-- [ ] Quick edit (stage, public toggle, pause/resume) works without leaving the dashboard.
-- [ ] The System page shows jobs, gaps, DB size, GitHub token status and SMTP test.
+- [x] Summary stats (operational/degraded/down/not monitored), active incidents, recent GitHub activity, and monitor freshness, which shows a warning when the last tick is over 90 s old.
+- [x] Grid and table views, search by name/slug/repo, filters (stage, status, visibility, tech), sorting (name, status, last commit, uptime 30 d, created).
+- [x] Quick edit (stage, public toggle, pause/resume) works without leaving the dashboard.
+- [x] The System page shows jobs, gaps, DB size, GitHub token status and SMTP test.
 
 ### M12: Deployment
 - [ ] `docker compose up -d` on a clean VPS, following the README, yields a working HTTPS site at `monitor.igorjoz.com` with an A+-grade TLS configuration (HSTS present).

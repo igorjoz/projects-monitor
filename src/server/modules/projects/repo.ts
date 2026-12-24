@@ -145,7 +145,7 @@ export function visibilityOf(p: ProjectRow): Record<VisibilityField, boolean> {
 
 export function toAdminProjectDto(
   a: ProjectAggregate,
-  extra: { uptime7d?: number | null } = {},
+  extra: { uptime7d?: number | null; uptime30d?: number | null } = {},
 ): AdminProjectDto {
   const { project: p, github } = a;
   return {
@@ -173,6 +173,7 @@ export function toAdminProjectDto(
     technologies: a.technologies.map(toTechnologyDto),
     visibility: visibilityOf(p),
     uptime7d: extra.uptime7d ?? null,
+    uptime30d: extra.uptime30d ?? null,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
   };

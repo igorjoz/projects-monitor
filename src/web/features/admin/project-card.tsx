@@ -2,39 +2,22 @@ import { ERROR_KIND_LABELS } from '@shared/constants';
 import { formatMs, formatUptime } from '@shared/format';
 import type { AdminProjectDto } from '@shared/types';
 import { hostnameOf } from '@shared/url';
-import {
-  EllipsisVertical,
-  ExternalLink,
-  GitBranch,
-  Loader2,
-  Pause,
-  Pencil,
-  Play,
-  RefreshCw,
-} from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
+import { GitBranch, Loader2, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router';
 import { LogoAvatar } from '@/components/logo-avatar';
 import { RelativeTime } from '@/components/relative-time';
 import { StageBadge } from '@/components/stage-badge';
 import { StatusBadge } from '@/components/status/status-badge';
 import { TechList } from '@/components/tech-badge';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  Tooltip,
-} from '@/components/ui/menu';
+import { Tooltip } from '@/components/ui/menu';
 import { cn } from '@/lib/utils';
 import { githubProblem } from './github';
-import { useCheckNow, usePauseResume, useSyncNow } from './hooks';
+import { useCheckNow } from './hooks';
+import { ProjectActionsMenu, QuickEditPopover } from './project-actions';
 
 export function AdminProjectCard({ project: p }: { project: AdminProjectDto }) {
-  const navigate = useNavigate();
   const check = useCheckNow();
-  const pauseResume = usePauseResume();
-  const sync = useSyncNow();
   const m = p.monitor;
   const gh = p.github;
   const lastCommit = gh?.lastCommit ?? null;
@@ -60,42 +43,9 @@ export function AdminProjectCard({ project: p }: { project: AdminProjectDto }) {
           </h3>
           <p className="truncate text-muted text-xs">{p.appUrl ? hostnameOf(p.appUrl) : 'No app URL'}</p>
         </div>
-        <div className="relative z-10">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${p.displayName}`}>
-                <EllipsisVertical />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => navigate(`/admin/projects/${p.id}/edit`)}>
-                <Pencil /> Edit
-              </DropdownMenuItem>
-              {monitored ? (
-                <DropdownMenuItem
-                  onSelect={() => pauseResume.mutate({ id: p.id, action: paused ? 'resume' : 'pause' })}
-                  disabled={p.stage === 'archived'}
-                >
-                  {paused ? <Play /> : <Pause />} {paused ? 'Resume monitoring' : 'Pause monitoring'}
-                </DropdownMenuItem>
-              ) : null}
-              {gh ? (
-                <DropdownMenuItem onSelect={() => sync.mutate(p.id)} disabled={sync.isPending}>
-                  <GitBranch /> Sync GitHub
-                </DropdownMenuItem>
-              ) : null}
-              {p.appUrl ? (
-                <DropdownMenuItem onSelect={() => window.open(p.appUrl!, '_blank', 'noopener,noreferrer')}>
-                  <ExternalLink /> Open app
-                </DropdownMenuItem>
-              ) : null}
-              {gh?.htmlUrl ? (
-                <DropdownMenuItem onSelect={() => window.open(gh.htmlUrl!, '_blank', 'noopener,noreferrer')}>
-                  <ExternalLink /> Open repo
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
+        <div className="relative z-10 flex items-center">
+          <QuickEditPopover project={p} />
+          <ProjectActionsMenu project={p} />
         </div>
       </header>
 

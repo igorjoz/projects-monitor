@@ -107,6 +107,8 @@ export interface AdminProjectDto {
   technologies: TechnologyDto[];
   visibility: Record<VisibilityField, boolean>;
   uptime7d: number | null;
+  /** Same figure as the 30d uptime on the details page and the public card. */
+  uptime30d: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -265,7 +267,14 @@ export interface SystemDto {
   heartbeatConfigured: boolean;
   smtpConfigured: boolean;
   githubConfigured: boolean;
-  lastTickAt: number | null;
+  monitor: {
+    lastTickAt: number | null;
+    /** How overdue the most overdue active check is; `null` with nothing monitored. */
+    tickLagMs: number | null;
+    /** Averaged over the last 10 minutes. */
+    checksPerMinute: number;
+    inFlight: number;
+  };
 }
 
 export interface SimpleIconHit {

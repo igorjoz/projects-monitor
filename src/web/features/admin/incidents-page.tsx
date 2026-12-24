@@ -1,15 +1,14 @@
 import type { IncidentDto, Paginated } from '@shared/types';
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { CircleCheck, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
 import { EmptyState, ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/misc';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, errorMessage } from '@/lib/api';
 import { ADMIN_POLL_MS, qk } from '@/lib/query';
-import { useOverview } from './hooks';
+import { useOverview, useTestEmail } from './hooks';
 import { IncidentRow } from './incident-list';
 
 type Filter = 'active' | 'resolved' | 'all';
@@ -27,11 +26,7 @@ export function IncidentsPage() {
     getNextPageParam: (last) => last.nextCursor,
     refetchInterval: ADMIN_POLL_MS,
   });
-  const testEmail = useMutation({
-    mutationFn: () => api.post('/api/admin/notifications/test'),
-    onSuccess: () => toast.success('Test email sent'),
-    onError: (e) => toast.error(errorMessage(e)),
-  });
+  const testEmail = useTestEmail();
 
   useEffect(() => {
     document.title = 'Incidents — Project Monitor';

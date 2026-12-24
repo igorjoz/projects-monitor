@@ -2,13 +2,13 @@ import type { VisibilityField } from '@shared/constants';
 import type { GithubDto, PublicPreviewDto } from '@shared/types';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { EyeOff, TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { PublicProjectCard } from '@/components/public-project-card';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/misc';
 import { Switch } from '@/components/ui/switch';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/query';
+import { useDebounced } from '@/lib/use-debounced';
 import { cn } from '@/lib/utils';
 
 export type Visibility = Record<VisibilityField, boolean>;
@@ -137,15 +137,6 @@ export function VisibilitySection({
       </div>
     </div>
   );
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
 }
 
 export interface PreviewCandidate extends Partial<Visibility> {

@@ -1,6 +1,10 @@
 import { and, eq, inArray, ne } from 'drizzle-orm';
-import type { MonitorStatus, Stage } from '../../../shared/constants.js';
-import { VISIBILITY_FIELDS } from '../../../shared/constants.js';
+import {
+  type AdminProjectSort,
+  MONITOR_STATUS_SEVERITY,
+  VISIBILITY_FIELDS,
+} from '../../../shared/constants.js';
+import type { ProjectListQuery } from '../../../shared/schemas/project.js';
 import {
   projectCreateBody,
   projectGithubBody,
@@ -16,7 +20,7 @@ import type { Db } from '../../db/client.js';
 import { githubRepos, projects, projectTechnologies, technologies } from '../../db/schema.js';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
-import { uptime7d } from '../monitoring/stats-repo.js';
+import { uptime7d, uptimeForRange } from '../monitoring/stats-repo.js';
 import {
   publicWarnings,
   repoIsPublic,
@@ -113,6 +117,37 @@ function emptyGithubFields() {
   };
 }
 
+const byName = (a: AdminProjectDto, b: AdminProjectDto) =>
+  a.displayName.localeCompare(b.displayName, 'en', { sensitivity: 'base' }) || a.id - b.id;
+
+/** Nulls always sort last; ties fall back to the name. */
+const nullsLast = (x: number | null, y: number | null) =>
+  x === null ? (y === null ? 0 : 1) : y === null ? -1 : x - y;
+
+/**
+ * Sort orders (DESIGN §10.3): name A→Z, status worst first, last commit newest first,
+ * uptime 30d lowest first (the projects needing attention), created newest first.
+ */
+export function compareBy(sort: AdminProjectSort): (a: AdminProjectDto, b: AdminProjectDto) => number {
+  switch (sort) {
+    case 'name':
+      return byName;
+    case 'status':
+      return (a, b) =>
+        MONITOR_STATUS_SEVERITY[a.monitor.status] - MONITOR_STATUS_SEVERITY[b.monitor.status] || byName(a, b);
+    case 'lastCommit':
+      return (a, b) =>
+        nullsLast(
+          a.github?.lastCommit ? -a.github.lastCommit.at : null,
+          b.github?.lastCommit ? -b.github.lastCommit.at : null,
+        ) || byName(a, b);
+    case 'uptime30d':
+      return (a, b) => nullsLast(a.uptime30d, b.uptime30d) || byName(a, b);
+    case 'created':
+      return (a, b) => b.createdAt - a.createdAt || b.id - a.id;
+  }
+}
+
 export class ProjectsService {
   constructor(private readonly ctx: AppContext) {}
 
@@ -123,24 +158,43 @@ export class ProjectsService {
   getDto(id: number): AdminProjectDto {
     const a = loadAggregate(this.db, id);
     if (!a) throw notFound();
-    const now = this.ctx.clock.now();
-    return toAdminProjectDto(a, { uptime7d: a.state ? uptime7d(this.db, a.project, now) : null });
+    return this.toDto(a, this.ctx.clock.now());
   }
 
-  list(filter: {
-    q?: string;
-    stage?: Stage;
-    status?: MonitorStatus;
-    includeArchived?: boolean;
-  }): AdminProjectDto[] {
+  private toDto(a: ProjectAggregate, now: number): AdminProjectDto {
+    if (!a.state) return toAdminProjectDto(a);
+    return toAdminProjectDto(a, {
+      uptime7d: uptime7d(this.db, a.project, now),
+      uptime30d: uptimeForRange(this.db, a.project, '30d', now).percent,
+    });
+  }
+
+  /**
+   * The admin list (ROADMAP §5.4). Archived projects are hidden unless asked for or filtered by stage.
+   * Multi-value filters match any of their values; `tech` requires every listed technology.
+   */
+  list(filter: Partial<ProjectListQuery>): AdminProjectDto[] {
     const now = this.ctx.clock.now();
     const q = filter.q?.trim().toLowerCase();
-    return loadAggregates(this.db)
-      .map((a) => toAdminProjectDto(a, { uptime7d: a.state ? uptime7d(this.db, a.project, now) : null }))
+    const stages = filter.stage?.length ? new Set(filter.stage) : null;
+    const statuses = filter.status?.length ? new Set(filter.status) : null;
+    const visibility = filter.visibility?.length === 1 ? filter.visibility[0] : null;
+    const tech = filter.tech ?? [];
+    const items = loadAggregates(this.db)
+      .filter((a) => {
+        const p = a.project;
+        if (!filter.includeArchived && !stages && p.stage === 'archived') return false;
+        if (stages && !stages.has(p.stage)) return false;
+        if (visibility && p.isPublic !== (visibility === 'public')) return false;
+        if (tech.length) {
+          const slugs = new Set(a.technologies.map((t) => t.slug));
+          if (!tech.every((t) => slugs.has(t))) return false;
+        }
+        return true;
+      })
+      .map((a) => this.toDto(a, now))
       .filter((p) => {
-        if (!filter.includeArchived && !filter.stage && p.stage === 'archived') return false;
-        if (filter.stage && p.stage !== filter.stage) return false;
-        if (filter.status && p.monitor.status !== filter.status) return false;
+        if (statuses && !statuses.has(p.monitor.status)) return false;
         if (q) {
           const hay = [
             p.displayName,
@@ -154,6 +208,7 @@ export class ProjectsService {
         }
         return true;
       });
+    return filter.sort ? items.sort(compareBy(filter.sort)) : items;
   }
 
   create(input: unknown): AdminProjectDto {

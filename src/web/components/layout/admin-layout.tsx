@@ -11,10 +11,12 @@ import {
   LogOut,
   Plus,
   Shapes,
+  TriangleAlert,
   User,
 } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
+import { RelativeTime } from '@/components/relative-time';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,7 +31,9 @@ import { Wordmark } from '@/components/wordmark';
 import { useProject } from '@/features/admin/hooks';
 import { useLogout, useSession } from '@/features/auth/use-session';
 import { api, setUnauthenticatedHandler } from '@/lib/api';
+import { freshnessOf } from '@/lib/freshness';
 import { ADMIN_POLL_MS, qk } from '@/lib/query';
+import { useNow } from '@/lib/use-now';
 import { cn } from '@/lib/utils';
 
 // `also`: extra path prefixes that keep the item highlighted (project pages live under Dashboard).
@@ -89,6 +93,7 @@ export function AdminLayout() {
           </div>
           <Breadcrumbs />
           <div className="flex-1" />
+          <MonitorFreshness />
           <Button size="sm" onClick={() => navigate('/admin/projects/new')}>
             <Plus /> New project
           </Button>
@@ -205,21 +210,66 @@ function Breadcrumbs() {
   );
 }
 
-/** Small "monitor alive" indicator in the sidebar, fed by the shared overview query. */
-function MonitorPulse() {
-  const { data } = useQuery({
+function useOverviewQuery() {
+  return useQuery({
     queryKey: qk.overview,
     queryFn: () => api.get<OverviewDto>('/api/admin/overview'),
     refetchInterval: ADMIN_POLL_MS,
   });
+}
+
+/** Small "monitor alive" indicator in the sidebar, fed by the shared overview query. */
+function MonitorPulse() {
+  const { data } = useOverviewQuery();
+  const now = useNow();
   const ok =
     data?.monitor.jobsEnabled &&
     data.monitor.lastTickAt !== null &&
-    Date.now() - data.monitor.lastTickAt < 90_000;
+    freshnessOf(now - data.monitor.lastTickAt) === 'ok';
   return (
     <div className="flex items-center gap-2 text-muted text-xs">
       <Activity className={cn('size-3.5', ok ? 'text-success' : 'text-warning')} aria-hidden />
       {data ? (ok ? 'Monitor running' : 'Monitor not running') : 'Checking monitor…'}
     </div>
+  );
+}
+
+/**
+ * Topbar freshness (DESIGN §10.3): "Last check 12 s ago" with a dot, `warning` after 90 s and
+ * `danger` after 5 min. A stale monitor also swaps the dot for a warning icon (never color alone).
+ */
+function MonitorFreshness() {
+  const { data } = useOverviewQuery();
+  const now = useNow();
+  if (!data) return null;
+  const last = data.monitor.lastTickAt;
+  const f = data.monitor.jobsEnabled ? freshnessOf(last === null ? null : now - last) : 'warning';
+  return (
+    <Link
+      to="/admin/system"
+      className="hidden items-center gap-2 rounded-md px-2 py-1 text-muted text-xs hover:text-foreground sm:flex"
+      title="Monitor status"
+    >
+      {f === 'ok' ? (
+        <span className="size-2 rounded-full bg-success" aria-hidden />
+      ) : (
+        <TriangleAlert
+          className={cn('size-3.5', f === 'danger' ? 'text-danger' : 'text-warning')}
+          aria-hidden
+        />
+      )}
+      <span className={cn(f === 'danger' && 'text-danger', f === 'warning' && 'text-warning')}>
+        {!data.monitor.jobsEnabled ? (
+          'Jobs disabled'
+        ) : last === null ? (
+          'No checks yet'
+        ) : (
+          <>
+            Last check <RelativeTime t={last} />
+            {f === 'ok' ? null : <span className="sr-only"> (monitor stale)</span>}
+          </>
+        )}
+      </span>
+    </Link>
   );
 }

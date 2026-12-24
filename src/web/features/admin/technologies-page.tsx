@@ -46,7 +46,7 @@ export function TechnologiesPage() {
           <p className="mt-1 text-muted text-sm">The catalog used for project stacks.</p>
         </div>
         <Button size="sm" onClick={() => setCreating(true)}>
-          <Plus /> Custom technology
+          <Plus /> Add technology
         </Button>
       </div>
       {techs.isPending ? (
@@ -59,8 +59,9 @@ export function TechnologiesPage() {
             <THead>
               <Tr>
                 <Th>Technology</Th>
-                <Th>Source</Th>
-                <Th className="text-right">Projects</Th>
+                <Th>Slug</Th>
+                <Th className="hidden sm:table-cell">Source</Th>
+                <Th className="text-right">Used by</Th>
                 <Th className="w-12">
                   <span className="sr-only">Actions</span>
                 </Th>
@@ -75,7 +76,10 @@ export function TechnologiesPage() {
                       {t.name}
                     </span>
                   </Td>
-                  <Td className="text-muted text-xs">{t.isCustom ? 'Custom' : 'Catalog'}</Td>
+                  <Td className="font-mono text-subtle text-xs">{t.slug}</Td>
+                  <Td className="hidden text-muted text-xs sm:table-cell">
+                    {t.isCustom ? 'Custom' : 'Catalog'}
+                  </Td>
                   <Td className="text-right font-mono text-xs tnum">{t.usageCount ?? 0}</Td>
                   <Td>
                     {t.isCustom ? (

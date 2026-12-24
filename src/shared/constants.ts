@@ -38,6 +38,31 @@ export const MONITOR_STATUS_LABELS: Record<MonitorStatus, string> = {
   not_monitored: 'Not monitored',
 };
 
+/** Worst first: the order used by the admin list's "Status" sort (ROADMAP §5.4). */
+export const MONITOR_STATUS_SEVERITY: Record<MonitorStatus, number> = {
+  down: 0,
+  degraded: 1,
+  pending: 2,
+  operational: 3,
+  paused: 4,
+  not_monitored: 5,
+};
+
+/** Sort keys of `GET /api/admin/projects?sort=` (DESIGN §10.3). */
+export const ADMIN_PROJECT_SORTS = ['name', 'status', 'lastCommit', 'uptime30d', 'created'] as const;
+export type AdminProjectSort = (typeof ADMIN_PROJECT_SORTS)[number];
+
+export const ADMIN_PROJECT_SORT_LABELS: Record<AdminProjectSort, string> = {
+  name: 'Name',
+  status: 'Status',
+  lastCommit: 'Last commit',
+  uptime30d: 'Uptime 30d',
+  created: 'Created',
+};
+
+export const PROJECT_VISIBILITIES = ['public', 'private'] as const;
+export type ProjectVisibility = (typeof PROJECT_VISIBILITIES)[number];
+
 export const CHECK_OUTCOMES = ['up', 'slow', 'fail'] as const;
 export type CheckOutcome = (typeof CHECK_OUTCOMES)[number];
 

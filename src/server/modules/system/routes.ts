@@ -1,16 +1,19 @@
 import fs from 'node:fs';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, count, desc, eq, gte, isNotNull, min, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { MONITOR_STATUSES, type MonitorStatus } from '../../../shared/constants.js';
 import type { OverviewDto, SystemDto } from '../../../shared/types.js';
 import type { AppContext } from '../../context.js';
-import { githubRepos, projects, systemGaps } from '../../db/schema.js';
+import { checks, githubRepos, monitorState, projects, systemGaps } from '../../db/schema.js';
 import { getKvNumber, KV } from '../../lib/kv.js';
 import { listIncidents } from '../incidents/service.js';
 import { loadLogoFiles, toProjectLogoDto } from '../logos/service.js';
 import { displayName } from '../projects/display.js';
 import { loadAggregates, toMonitorStateDto } from '../projects/repo.js';
 import { countRows } from './retention.js';
+
+/** Checks per minute are averaged over the last 10 minutes. */
+const CHECK_RATE_WINDOW_MS = 10 * 60_000;
 
 const fileSize = (p: string) => {
   try {
@@ -73,6 +76,27 @@ export async function adminSystemRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.get('/system', async (): Promise<SystemDto> => {
+    const now = ctx.clock.now();
+    // Scheduler lag: how overdue the most overdue active check is (0 when nothing is due yet).
+    const oldestDue =
+      ctx.db
+        .select({ at: min(monitorState.nextCheckAt) })
+        .from(monitorState)
+        .innerJoin(projects, eq(projects.id, monitorState.projectId))
+        .where(
+          and(
+            ne(monitorState.status, 'paused'),
+            isNotNull(projects.appUrl),
+            eq(projects.monitoringEnabled, true),
+          ),
+        )
+        .get()?.at ?? null;
+    const recentChecks =
+      ctx.db
+        .select({ n: count() })
+        .from(checks)
+        .where(gte(checks.checkedAt, now - CHECK_RATE_WINDOW_MS))
+        .get()?.n ?? 0;
     const tables = ['projects', 'checks', 'check_rollups_hourly', 'incidents', 'notifications', 'sessions'];
     return {
       version: ctx.config.version,
@@ -92,7 +116,12 @@ export async function adminSystemRoutes(app: FastifyInstance, ctx: AppContext) {
       heartbeatConfigured: Boolean(ctx.config.heartbeatUrl),
       smtpConfigured: Boolean(ctx.mailer),
       githubConfigured: Boolean(ctx.config.github.token),
-      lastTickAt: ctx.monitor.lastTickAt ?? getKvNumber(ctx.db, KV.lastTickAt),
+      monitor: {
+        lastTickAt: ctx.monitor.lastTickAt ?? getKvNumber(ctx.db, KV.lastTickAt),
+        tickLagMs: oldestDue === null ? null : Math.max(0, now - oldestDue),
+        checksPerMinute: Math.round((recentChecks / (CHECK_RATE_WINDOW_MS / 60_000)) * 10) / 10,
+        inFlight: ctx.monitor.inFlightCount,
+      },
     };
   });
 }

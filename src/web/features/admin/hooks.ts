@@ -1,4 +1,11 @@
-import type { LogoMode, Range } from '@shared/constants';
+import type {
+  AdminProjectSort,
+  LogoMode,
+  MonitorStatus,
+  ProjectVisibility,
+  Range,
+  Stage,
+} from '@shared/constants';
 import { GITHUB_ERROR_KIND_LABELS } from '@shared/constants';
 import type {
   AdminProjectDto,
@@ -28,15 +35,40 @@ export const useOverview = () =>
     refetchInterval: ADMIN_POLL_MS,
   });
 
-export const useProjects = (includeArchived: boolean) =>
-  useQuery({
-    queryKey: qk.projects({ includeArchived }),
+/** Dashboard filters as sent to `GET /api/admin/projects` (server-side, ROADMAP §5.4). */
+export interface ProjectListFilters {
+  q?: string;
+  stage?: Stage[];
+  status?: MonitorStatus[];
+  visibility?: ProjectVisibility[];
+  tech?: string[];
+  sort?: AdminProjectSort;
+  includeArchived?: boolean;
+}
+
+export function projectListQueryString(f: ProjectListFilters): string {
+  const p = new URLSearchParams();
+  if (f.q?.trim()) p.set('q', f.q.trim());
+  for (const k of ['stage', 'status', 'visibility', 'tech'] as const) {
+    const v = f[k];
+    if (v?.length) p.set(k, v.join(','));
+  }
+  if (f.sort) p.set('sort', f.sort);
+  if (f.includeArchived) p.set('includeArchived', 'true');
+  return p.toString();
+}
+
+export const useProjects = (filters: ProjectListFilters = {}) => {
+  const qs = projectListQueryString(filters);
+  return useQuery({
+    queryKey: qk.projects({ qs }),
     queryFn: () =>
-      api
-        .get<{ items: AdminProjectDto[] }>(`/api/admin/projects?includeArchived=${includeArchived}`)
-        .then((r) => r.items),
+      api.get<{ items: AdminProjectDto[] }>(`/api/admin/projects${qs ? `?${qs}` : ''}`).then((r) => r.items),
     refetchInterval: ADMIN_POLL_MS,
+    // Keep the current list on screen while a new filter loads.
+    placeholderData: keepPreviousData,
   });
+};
 
 export const useProject = (id: number, enabled = true) =>
   useQuery({
@@ -131,6 +163,46 @@ export function usePauseResume() {
       apply(id, r.monitor);
       toast.success(action === 'pause' ? 'Monitoring paused' : 'Monitoring resumed');
     },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
+/** Quick edit from the dashboard (DESIGN §10.3): stage and the public toggle. Pause/resume is separate. */
+export function useQuickEdit() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateProject();
+  return useMutation({
+    mutationFn: async ({ id, change }: { id: number; change: { stage: Stage } | { isPublic: boolean } }) => {
+      if ('stage' in change) return api.patch<AdminProjectDto>(`/api/admin/projects/${id}`, change);
+      await api.put(`/api/admin/projects/${id}/visibility`, change);
+      return null;
+    },
+    onSuccess: (p, { id, change }) => {
+      if (p) {
+        qc.setQueryData(qk.project(id), p);
+        qc.setQueriesData<AdminProjectDto[]>({ queryKey: qk.projectsAll }, (list) =>
+          Array.isArray(list) ? list.map((x) => (x.id === id ? p : x)) : list,
+        );
+      }
+      invalidate(id);
+      void qc.invalidateQueries({ queryKey: qk.publicPreview(id) });
+      toast.success(
+        'stage' in change
+          ? 'Stage updated'
+          : change.isPublic
+            ? 'Project is now public'
+            : 'Project is now private',
+      );
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
+/** "Send test email" (System and Incidents pages). */
+export function useTestEmail() {
+  return useMutation({
+    mutationFn: () => api.post('/api/admin/notifications/test'),
+    onSuccess: () => toast.success('Test email sent'),
     onError: (e) => toast.error(errorMessage(e)),
   });
 }

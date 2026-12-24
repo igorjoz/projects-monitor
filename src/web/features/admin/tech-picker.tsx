@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Plus, Search, X } from 'lucide-react';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { TechIcon } from '@/components/tech-badge';
+import { TechBadge, TechIcon } from '@/components/tech-badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -143,8 +143,8 @@ export function CreateTechnologyDialog({
     >
       <DialogContent>
         <DialogHeader
-          title="Custom technology"
-          description="Add a technology that isn't in the catalog yet."
+          title="Add technology"
+          description="Add a technology that isn't in the catalog yet, with a Simple Icons glyph or none."
         />
         <form
           className="grid gap-4"
@@ -171,7 +171,11 @@ export function CreateTechnologyDialog({
                   key={h.slug}
                   type="button"
                   aria-pressed={icon?.slug === h.slug}
-                  onClick={() => setIcon(icon?.slug === h.slug ? null : h)}
+                  onClick={() => {
+                    const next = icon?.slug === h.slug ? null : h;
+                    setIcon(next);
+                    if (next && !name.trim()) setName(next.title);
+                  }}
                   className={cn(
                     'inline-flex h-7 items-center gap-1.5 rounded-sm border px-2 text-xs',
                     icon?.slug === h.slug ? 'border-primary bg-primary-subtle' : 'border-border',
@@ -182,6 +186,12 @@ export function CreateTechnologyDialog({
                 </button>
               ))}
             </div>
+          </div>
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-muted">Preview</span>
+            <TechBadge
+              tech={{ slug: 'preview', name: name.trim() || 'Technology', iconPath: icon?.path ?? null }}
+            />
           </div>
           {create.isError ? <p className="text-danger text-sm">{errorMessage(create.error)}</p> : null}
           <div className="flex justify-end gap-2">

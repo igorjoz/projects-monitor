@@ -421,7 +421,7 @@ An inline banner (`warning-subtle` bg, `TriangleAlert` icon, `body-sm`).
   - Last commit
   - Last check
   - Actions
-- On `md` and below, collapse to Project, Status and Actions. Other columns are reachable in the row's expanded detail.
+- On `md` and below, collapse to Project, Status and Actions. Other columns are reachable in the row's expanded detail (a chevron button in Actions), which also holds the "Quick edit" button. Below `sm`, the status badge moves under the project name (in place of the slug) so the name keeps its room.
 
 ### 7.13 Feedback
 
@@ -590,18 +590,17 @@ The wireframes show structure, not exact pixels. All views are responsive (§13)
 ```
 
 - **Sidebar:** the product mark (a small indigo `Activity` glyph plus "Monitor") and the nav items with active state (`primary-subtle` bg, `primary` text). Incidents shows a count badge when any are active. At the bottom: "View public site ↗".
-- **Topbar:** the page title, a **monitor freshness** indicator ("Last check 12 s ago" plus a dot that turns `warning` at > 90 s and `danger` at > 5 min), the ThemeToggle, and the user menu (Change password, Sign out).
-- **Banners:** at most 2, stacked, and dismissible per session. They cover GitHub token problems, SMTP not configured and a stale monitor.
-- **Summary stats:** clickable, each applying a status filter.
+- **Topbar:** the page title, a **monitor freshness** indicator ("Last check 12 s ago" plus a `success` dot; past 90 s the dot becomes a `TriangleAlert` in `warning`, past 5 min in `danger`, with the text in the same color; it links to System and is hidden below `sm`), the ThemeToggle, and the user menu (Change password, Sign out).
+- **Banners:** at most 2, stacked, and dismissible per session (`sessionStorage['pm-dismissed-banners']`). They cover GitHub token problems, SMTP not configured and a stale monitor (or disabled jobs). `danger` banners come first.
+- **Summary stats:** clickable, each applying a status filter (clicking the active one clears it). "Not monitored" counts projects without a URL **and** paused ones (filter `status=not_monitored,paused`); its sub-line lists paused and pending counts.
 - **Active incidents panel:** a list showing project, cause, start time, live duration and notification status. With none, it shows the single line "No active incidents" with a `CircleCheck` icon in `success`.
 - **Recent activity:** the last 5 commits across projects (logo 24, project, message one-line, relative time).
-- **Toolbar:**
-  - search (debounced 200 ms)
-  - filters (popover multi-selects), sort select (Name, Status, Last commit, Uptime 30d, Created)
-  - the grid/table toggle, persisted in `localStorage`
-  - the primary "New project" button
-  - Filters are reflected in the URL.
-- **Quick edit popover** (from the card): a stage select, a "Public" switch, a "Monitoring" switch, and "Open full editor →".
+- **Toolbar:** two rows.
+  - Row 1: search (name, slug or repo; debounced 200 ms), then the sort select ("Sort: Default", Name, Status, Last commit, Uptime 30d, Created; orders in ROADMAP §5.4) and the grid/table toggle, persisted in `localStorage['pm-dashboard-view']`.
+  - Row 2: filters (popover multi-selects for Stage, Status, Visibility and Tech; the trigger shows the selected count and a `primary` border), "Clear filters" when any is set, and the "Archived" switch on the right.
+  - The primary "New project" button lives in the topbar.
+  - Filters, search, sort and the archived switch are reflected in the URL (`?q=&stage=&status=&visibility=&tech=&sort=&archived=1`) and sent to the server, which filters and sorts. While a new list loads, the current one stays on screen at reduced opacity.
+- **Quick edit popover** (the `SlidersHorizontal` button on the card and the table row): a stage select, a "Public" switch, a "Monitoring" switch (pause/resume; disabled with a hint when there is no URL or the project is archived), and "Open full editor →". Each change saves immediately and shows a toast.
 
 ### 10.4 Project Details (`/admin/projects/:id`)
 
@@ -718,7 +717,7 @@ The wireframes show structure, not exact pixels. All views are responsive (§13)
 ### 10.7 Technologies and System (admin, simple)
 
 - **Technologies:** a table of icon, name, slug, used by (n) and actions. "Add technology" opens a dialog that searches Simple Icons, with a live icon preview, or creates a custom technology with no icon.
-- **System:** cards for Monitor (last tick, tick lag, checks per minute), Jobs table, GitHub token (valid, login, expiry, rate limit), Email (configured, "Send test email"), Database (size, WAL size, rows) and Monitor offline periods (list). All values are mono.
+- **System:** cards for Monitor (last tick, flagged "stale" with an icon after 90 s; tick lag; checks per minute; checks in flight; jobs enabled; external heartbeat), Email (configured, "Send test email"), GitHub token (valid, login, expiry, rate limit; a "not configured" card without a token), Database (size, WAL size, rows), the Jobs table and Monitor offline periods (list). All values are mono.
 
 ---
 

@@ -1,25 +1,14 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
-import { MONITOR_STATUSES, STAGES } from '../../../shared/constants.js';
 import { idParam } from '../../../shared/schemas/common.js';
+import { projectListQuery } from '../../../shared/schemas/project.js';
 import type { AppContext } from '../../context.js';
 import { parse } from '../../lib/http.js';
 import { ProjectsService } from './service.js';
 
-const listQuery = z.object({
-  q: z.string().max(100).optional(),
-  stage: z.enum(STAGES).optional(),
-  status: z.enum(MONITOR_STATUSES).optional(),
-  includeArchived: z
-    .enum(['true', 'false'])
-    .optional()
-    .transform((v) => v === 'true'),
-});
-
 export async function adminProjectRoutes(app: FastifyInstance, ctx: AppContext) {
   const svc = new ProjectsService(ctx);
 
-  app.get('/projects', async (req) => ({ items: svc.list(parse(listQuery, req.query)) }));
+  app.get('/projects', async (req) => ({ items: svc.list(parse(projectListQuery, req.query)) }));
 
   app.post('/projects', async (req, reply) => reply.code(201).send(svc.create(req.body)));
 
